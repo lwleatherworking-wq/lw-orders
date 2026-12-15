@@ -2,7 +2,7 @@ import { signedIn, makeCookie, checkPasscode, tooMany } from "./auth.js";
 import { getPass, gql, missing, ShopifyError } from "./shopify.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
-const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer", "x-frame-options": "DENY",
+const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
 const html = (body, status = 200, more = {}) => new Response(body, { status, headers: { ...HEAD, "content-type": "text/html; charset=utf-8", ...more } });
 const json = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { ...HEAD, "content-type": "application/json" } });

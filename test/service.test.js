@@ -30,3 +30,4 @@ test("a Shopify refusal is explained", async () => { forget(); shop({ ok: false 
 test("a withdrawn pass is renewed once", async () => { forget(); const seen = shop({ stale: 1 }), e = env(), c = (await login(e, e.APP_PASSCODE)).headers.get("set-cookie").split(";")[0];
   const s = await (await worker.fetch(req("/api/status", { headers: { cookie: c } }), e)).json(); assert.ok(s.every(x => x.ok)); assert.equal(seen.tokens, 2); });
 test("missing permissions are named", () => { assert.deepEqual(missing(["write_orders", "read_products"]).map(x => x[0]), ["read_customers", "write_draft_orders", "write_inventory", "read_locations", "read_reports"]); });
+test("the page lets the browser say where its own form came from", async () => { const r = await worker.fetch(req("/"), env()); assert.equal(r.headers.get("referrer-policy"), "same-origin"); });
