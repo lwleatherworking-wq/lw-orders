@@ -84,12 +84,12 @@ public class PhoneTest extends Instrumentation {
         picture("2-widget.png");
         for (String s : new String[]{"4 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
 
+        int[] at = new int[2];
         View row = find(v[0], "Test Wallet");
-        while (row != null && row.getId() != R.id.row) row = (View) row.getParent();
-        check(row != null, "no row");
-        final View tap = row;
-        runOnMainSync(tap::performClick);
+        row.getLocationOnScreen(at);
+        getUiAutomation().executeShellCommand("input tap " + (at[0] + 30) + " " + (at[1] + row.getHeight() / 2)).close();   // a real touch
         Thread.sleep(4000);
+        picture("3-tapped.png");
         check("102".equals(a.getIntent().getStringExtra("order")), "tapping a row didn't open its order");
 
         Alerts.show(c, Orders.saved(c).subList(1, 2));
