@@ -1,6 +1,7 @@
-import { signedIn, makeCookie, checkPasscode, tooMany } from "./auth.js";
+import { signedIn, stale, makeCookie, checkPasscode, tooMany } from "./auth.js";
 import { getPass, forget, gql, missing, ShopifyError } from "./shopify.js";
 import { SCHEMA, okId, since, put, remove } from "./docs.js";
+import { glance } from "./glance.js";
 import { sales } from "./sales.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
@@ -37,6 +38,7 @@ const topFields = q => { let depth = 0, round = 0, n = 0, word = false, seenFiel
 async function api(req, env, url) {
   const path = url.pathname, m = req.method;
   if (path === "/api/status") return json(await status(env));
+  if (path === "/api/glance") return json(await glance(env));
   if (path === "/api/sales") return json(await sales(env));
   if (path === "/api/docs" && m === "GET") return raw(await since(env, Math.max(0, parseInt(url.searchParams.get("since"), 10) || 0)));
   if (path.startsWith("/api/docs/")) {
@@ -93,7 +95,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const r = await env.ASSETS.fetch(new Request(url.origin + "/app.html")); return new Response(r.body, { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8" } }); }
+      if (path === "/") { const r = await env.ASSETS.fetch(new Request(url.origin + "/app.html")); return new Response(r.body, { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path.startsWith("/api/")) {
         try { return await api(req, env, url); }

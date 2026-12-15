@@ -1,12 +1,15 @@
 package com.lwleatherworking.orders;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
 import android.view.Gravity;
@@ -64,6 +67,8 @@ public class MainActivity extends Activity {
         offline = makeOffline();
         root.addView(offline);
         web.loadUrl(address(getIntent()));
+        Alerts.makeChannel(this);
+        RefreshJob.schedule(this);
     }
 
     /** A tap on the widget or an alert names an order; anything else opens the list. */
@@ -114,6 +119,7 @@ public class MainActivity extends Activity {
             public void onPageFinished(WebView v, String url) {
                 if (failed) return;
                 offline.setVisibility(View.GONE);
+                keepSignIn();
                 cover.animate().alpha(0f).setDuration(200).withEndAction(() -> cover.setVisibility(View.GONE));
             }
 
@@ -138,6 +144,33 @@ public class MainActivity extends Activity {
                 }
             }
         });
+    }
+
+    /** The widget and alerts use the same sign-in as the page. */
+    private void keepSignIn() {
+        String c = CookieManager.getInstance().getCookie(HOME);
+        boolean in = c != null && c.contains("lw=");
+        SharedPreferences p = Orders.store(this);
+        if (!(in ? c : "").equals(p.getString("cookie", ""))) {
+            p.edit().putString("cookie", in ? c : "").apply();
+            if (!in) p.edit().putString("list", "[]").apply();
+            updateWidget(0);
+        }
+        // Ask about alerts once you're in, not on the sign-in page. Android remembers the answer
+        if (in && Build.VERSION.SDK_INT >= 33 && !Alerts.allowed(this) && !p.getBoolean("asked", false)) {
+            p.edit().putBoolean("asked", true).apply();
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 1);
+        }
+    }
+
+    /** Brings the widget up to date. Orders you've just seen in the app don't also need an alert. */
+    private void updateWidget(long wait) {
+        Context c = getApplicationContext();
+        new Thread(() -> {
+            try { Thread.sleep(wait); } catch (InterruptedException e) { return; }
+            Orders.refresh(c);
+            OrdersWidget.redraw(c);
+        }).start();
     }
 
     private int dp(int n) {
@@ -261,6 +294,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         CookieManager.getInstance().flush();
+        updateWidget(3000);   // once the page has saved what you changed
         web.onPause();
         super.onPause();
     }

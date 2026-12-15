@@ -36,7 +36,7 @@ jobs:
             echo "::add-mask::$(cut -d= -f2 signing.properties)"
           fi
       - name: Build
-        run: chmod +x gradlew && ./gradlew assembleRelease --no-daemon -q -PbuildNumber=${{ github.run_number }}
+        run: chmod +x gradlew && ./gradlew lintRelease assembleRelease --no-daemon -q -PbuildNumber=${{ github.run_number }}
       - name: Publish
         env: { GH_TOKEN: "${{ github.token }}" }
         run: |

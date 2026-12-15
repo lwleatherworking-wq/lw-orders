@@ -13,6 +13,8 @@ export async function signedIn(req, env, now = Date.now()) {
   const m = /(?:^|;\s*)lw=(\d+)\.([0-9a-f]{64})(?:;|$)/.exec(req.headers.get("cookie") || "");
   return !!(env.APP_PASSCODE && m && +m[1] > now && same(m[2], await hmac(env.APP_PASSCODE, "session:" + m[1])));
 }
+// Using the app keeps you signed in: the 90 days start again once a month has gone
+export const stale = (req, now = Date.now()) => { const m = /(?:^|;\s*)lw=(\d+)\./.exec(req.headers.get("cookie") || ""); return !!m && +m[1] < now + (DAYS - 30) * 864e5; };
 export async function tooMany(env, now = Date.now()) {
   const r = await env.DB.prepare("SELECT COUNT(*) AS n FROM tries WHERE at > ?").bind(now - WINDOW).first();
   return r.n >= MAX_TRIES;

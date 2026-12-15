@@ -3,4 +3,14 @@
     <string name="logo">LW Leatherworking logo</string>
     <string name="offline">No connection to your orders. Check your internet, then try again.</string>
     <string name="retry">Try again</string>
+    <string name="refresh">Refresh orders</string>
+    <string name="open">Open</string>
+    <string name="open_app">Open LW Orders</string>
+    <string name="alerts">New orders</string>
+    <string name="new_order">New order</string>
+    <string name="widget_about">Your open orders in running order</string>
+    <string name="widget_loading">Getting your orders…</string>
+    <string name="widget_none">No open orders</string>
+    <string name="widget_signin">Tap to open LW Orders and sign in</string>
+    <plurals name="orders"><item quantity="one">%d order</item><item quantity="other">%d orders</item></plurals>
 </resources>

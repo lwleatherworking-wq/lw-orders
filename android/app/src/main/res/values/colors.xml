@@ -3,4 +3,6 @@
     <color name="page">#FFFFFF</color>
     <color name="ink">#121212</color>
     <color name="icon_back">#FFFFFF</color>
+    <color name="soft">#5F5F5F</color>
+    <color name="line">#E0E0E0</color>
 </resources>
