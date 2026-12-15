@@ -71,7 +71,7 @@ public class PhoneTest extends Instrumentation {
 
     /** Adds a photo as the page does: cancels once, then takes one with a pretend camera. */
     private void photo(MainActivity a) throws Exception {
-        js(a, "(()=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.id='tp';i.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:99;background:#fff';document.body.append(i);i.onchange=async()=>{const b=new Uint8Array(await i.files[0].arrayBuffer());window.got=i.files.length+':'+(b.length>300&&b[0]===255&&b[1]===216)}})()");
+        js(a, "(()=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.id='tp';i.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:99;background:#fff';document.body.append(i);i.onchange=()=>{const r=new FileReader();r.onload=()=>{const b=new Uint8Array(r.result);window.got=i.files.length+':'+(b.length>300&&b[0]===255&&b[1]===216)};r.readAsArrayBuffer(i.files[0])}})()");
         android.util.DisplayMetrics d = a.getResources().getDisplayMetrics();
         ActivityMonitor cam = addMonitor(new android.content.IntentFilter(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), new ActivityResult(Activity.RESULT_CANCELED, null), true);
         tap(d.widthPixels / 2, d.heightPixels / 2);
