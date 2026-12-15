@@ -24,7 +24,8 @@ export async function status(env) {
   await check("Reading orders", () => read("{ orders(first:1, sortKey:CREATED_AT, reverse:true){ nodes{ name createdAt } } }", d => d.orders?.nodes?.[0] ? "Latest order is " + d.orders.nodes[0].name : "No orders came back"));
   await check("Reading customers and addresses", () => read("{ orders(first:1, sortKey:CREATED_AT, reverse:true){ nodes{ customer{ displayName defaultEmailAddress{ emailAddress } } shippingAddress{ name address1 city zip } } } }", () => "Allowed"));
   await check("Reading stock", () => read('{ productVariants(first:1){ nodes{ inventoryItem{ tracked inventoryLevels(first:1){ nodes{ location{ id } quantities(names:["on_hand"]){ quantity } } } } } } }', () => "Allowed"));
-  await check("Reading sales figures", () => read('{ shopifyqlQuery(query:"FROM sales SHOW net_items_sold SINCE -7d UNTIL today"){ parseErrors } }', () => "Allowed"));
+  // Restock counts sales from the orders themselves, so Shopify's reports (and their extra customer-data approval) aren't needed
+  await check("Reading what was sold", () => read("{ orders(first:1, sortKey:CREATED_AT, reverse:true){ nodes{ lineItems(first:1){ nodes{ quantity variant{ id } } } } } }", () => "Allowed"));
   return out;
 }
 

@@ -3,7 +3,7 @@ let pass = null;
 export const NEEDS = [
   ["read_orders", "Read orders"], ["read_customers", "Read customer names and contact details"],
   ["write_draft_orders", "Create orders from quotes"], ["read_products", "Read products"],
-  ["write_inventory", "Read and update stock"], ["read_locations", "Read stock locations"], ["read_reports", "Read sales figures for Restock"],
+  ["write_inventory", "Read and update stock"], ["read_locations", "Read stock locations"],
 ];
 export class ShopifyError extends Error {}
 const clean = t => t.replace(/<(style|script|head)[^>]*>[\s\S]*?<\/\1>/gi, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 300);
