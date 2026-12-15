@@ -7,6 +7,14 @@ adb shell appwidget grantbind --package $P --user 0
 adb logcat -c
 adb shell am instrument -w $P.test/$P.PhoneTest | tee result.txt
 mkdir -p pictures; adb pull /sdcard/Android/data/$P/files/. pictures/
+# The widget's picture (made-up orders) goes in the log too
+[ -f pictures/2-widget.png ] && python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
+[ -f pictures/2-widget.png ] && python3 -c "
+import base64,io
+from PIL import Image
+i=Image.open('pictures/2-widget.png').convert('RGB');i=i.resize((540,540*i.height//i.width));b=io.BytesIO();i.save(b,'JPEG',quality=70)
+t=base64.b64encode(b.getvalue()).decode()
+for n in range(0,len(t),2000): print('PICTURE',t[n:n+2000])"
 if grep -q "PHONE TEST PASSED" result.txt; then exit 0; fi
 echo "::error::The app failed on the virtual phone"
 adb logcat -d -s AndroidRuntime:E PhoneTest:E RemoteViews:W AppWidgetHostView:W | tail -60

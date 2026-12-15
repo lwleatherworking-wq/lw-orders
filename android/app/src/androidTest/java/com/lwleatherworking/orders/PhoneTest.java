@@ -34,6 +34,11 @@ public class PhoneTest extends Instrumentation {
         return null;
     }
 
+    private static boolean appears(View v, String text) throws Exception {
+        for (int i = 0; i < 45; i++) { if (find(v, text) != null) return true; Thread.sleep(1000); }
+        return false;
+    }
+
     private void picture(String name) throws Exception {
         Bitmap b = getUiAutomation().takeScreenshot();
         if (b == null) return;
@@ -71,8 +76,7 @@ public class PhoneTest extends Instrumentation {
             float d = a.getResources().getDisplayMetrics().density;
             a.addContentView(v[0], new FrameLayout.LayoutParams((int) (350 * d), (int) (330 * d), Gravity.CENTER));
         });
-        Thread.sleep(6000);
-        check(find(v[0], "sign in") != null, "the signed-out widget doesn't ask you to sign in");
+        check(appears(v[0], "sign in"), "the signed-out widget doesn't ask you to sign in");
         LocalDate t = LocalDate.now();
         Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).putString("list", "["
                 + order("101", "Sam Example", "Test Belt", "Small", 2, 1, t.minusDays(2).toString(), "making") + ","
@@ -80,7 +84,8 @@ public class PhoneTest extends Instrumentation {
                 + order("103", "", "Test Case with a really long name that has to be cut short", "Black", 32, 0, t.plusDays(12).toString(), "ready") + ","
                 + order("104", "Jo Example", "Test Strap", "", 1, 0, "null", "new") + "]").commit();
         OrdersWidget.redraw(c);
-        Thread.sleep(6000);
+        appears(v[0], "Test Strap");
+        Thread.sleep(1500);
         picture("2-widget.png");
         for (String s : new String[]{"4 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
 
