@@ -1,0 +1,40 @@
+plugins { id 'com.android.application' }
+
+def build = (project.findProperty('buildNumber') ?: '1') as Integer
+// The signing key is unlocked only while GitHub builds the app. See .github/workflows/android.yml
+def signing = new Properties()
+def signingFile = rootProject.file('signing.properties')
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace 'com.lwleatherworking.orders'
+    compileSdk 34
+    defaultConfig {
+        applicationId 'com.lwleatherworking.orders'
+        minSdk 26
+        targetSdk 34
+        versionCode build
+        versionName "1.${build}"
+    }
+    signingConfigs {
+        release {
+            if (signingFile.exists()) {
+                storeFile rootProject.file('signing.jks')
+                storePassword signing.password
+                keyAlias 'lworders'
+                keyPassword signing.password
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    lint { abortOnError false }
+}

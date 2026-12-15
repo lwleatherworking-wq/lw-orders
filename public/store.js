@@ -69,8 +69,16 @@
     for (const k of ["first", "after"]) if (rest[k] != null && query.includes("$" + k)) v[k] = rest[k];
     return { payload: await call("/api/shopify", send("POST", { query, variables: v, change: tool === "graphql_mutation" })) };
   } };
+  let saved = null; window.lwSaved = ok => { saved?.(ok); saved = null; };
   const downloads = { async save({ filename, data }) {
-    const url = URL.createObjectURL(data instanceof Blob ? data : new Blob([data], { type: "application/json" })), a = document.createElement("a");
+    const blob = data instanceof Blob ? data : new Blob([data], { type: "application/json" });
+    if (window.AndroidBridge) {   // in the Android app: its own save screen
+      const text = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });
+      const done = new Promise(r => { saved?.(false); saved = r; });
+      AndroidBridge.saveFile(text.slice(text.indexOf(",") + 1), filename, blob.type || "application/octet-stream");
+      if (!await done) throw fail("declined", "Not saved"); return;
+    }
+    const url = URL.createObjectURL(blob), a = document.createElement("a");
     a.href = url; a.download = filename; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 60000);
   } };
   const parts = { db: { collection: () => col }, user: { id: async () => "me" }, mcp, downloads, permissions: { state: async () => "granted", manage: async () => { location.href = "/check"; } } };

@@ -1,0 +1,317 @@
+package com.lwleatherworking.orders;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Bundle;
+import android.util.Base64;
+import android.view.Gravity;
+import android.view.View;
+import android.webkit.CookieManager;
+import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
+/** LW Orders on the phone: shows the app from its own online service, and adds what a web page can't do. */
+public class MainActivity extends Activity {
+    static final String HOST = "lw-orders.lwleatherworking.workers.dev";
+    static final String HOME = "https://" + HOST + "/";
+    private static final String RELEASES = "https://api.github.com/repos/lwleatherworking-wq/lw-orders/releases/latest";
+    private static final int OPEN_FILE = 1, SAVE_FILE = 2;
+
+    private WebView web;
+    private View cover;
+    private LinearLayout offline;
+    private boolean failed;
+    private ValueCallback<Uri[]> chosen;
+    private byte[] saving;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(getColor(R.color.page));
+        setContentView(root);
+        makeWeb(root);
+        cover = makeCover();
+        root.addView(cover);
+        offline = makeOffline();
+        root.addView(offline);
+        web.loadUrl(address(getIntent()));
+    }
+
+    /** A tap on the widget or an alert names an order; anything else opens the list. */
+    private static String address(Intent i) {
+        String order = i == null ? null : i.getStringExtra("order");
+        return order != null && order.matches("[A-Za-z0-9-]{1,80}") ? HOME + "#order-" + order : HOME;
+    }
+
+    @Override
+    protected void onNewIntent(Intent i) {
+        super.onNewIntent(i);
+        setIntent(i);
+        String to = address(i);
+        if (!to.equals(HOME)) web.loadUrl(to);
+    }
+
+    private void makeWeb(FrameLayout root) {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.TRANSPARENT);
+        root.addView(web, 0);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.addJavascriptInterface(new Bridge(), "AndroidBridge");
+
+        web.setWebViewClient(new WebViewClient() {
+            @Override
+            public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
+                Uri u = r.getUrl();
+                if ("https".equals(u.getScheme()) && HOST.equals(u.getHost())) return false;
+                openOutside(u);   // Shopify, Etsy and the rest open in their own app or the browser
+                return true;
+            }
+
+            @Override
+            public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
+                if (!r.isForMainFrame()) return;
+                failed = true;
+                cover.setVisibility(View.GONE);
+                offline.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onPageFinished(WebView v, String url) {
+                if (failed) return;
+                offline.setVisibility(View.GONE);
+                cover.animate().alpha(0f).setDuration(200).withEndAction(() -> cover.setVisibility(View.GONE));
+            }
+
+            @Override
+            public boolean onRenderProcessGone(WebView v, RenderProcessGoneDetail d) {
+                recreate();   // Android closed the page to free memory: open it again rather than crash
+                return true;
+            }
+        });
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
+                if (chosen != null) chosen.onReceiveValue(null);
+                chosen = cb;
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
+                try {
+                    startActivityForResult(Intent.createChooser(i, "Choose a file"), OPEN_FILE);
+                    return true;
+                } catch (ActivityNotFoundException e) {
+                    chosen = null;
+                    return false;
+                }
+            }
+        });
+    }
+
+    private int dp(int n) {
+        return Math.round(n * getResources().getDisplayMetrics().density);
+    }
+
+    /** The logo, until the app has loaded. */
+    private View makeCover() {
+        FrameLayout f = new FrameLayout(this);
+        f.setBackgroundColor(getColor(R.color.page));
+        ImageView logo = new ImageView(this);
+        logo.setImageResource(R.drawable.logo);
+        logo.setBackgroundColor(Color.WHITE);
+        logo.setPadding(dp(14), dp(14), dp(14), dp(14));
+        logo.setContentDescription(getString(R.string.logo));
+        f.addView(logo, new FrameLayout.LayoutParams(dp(236), dp(258), Gravity.CENTER));
+        return f;
+    }
+
+    private LinearLayout makeOffline() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.VERTICAL);
+        l.setGravity(Gravity.CENTER);
+        l.setPadding(dp(32), 0, dp(32), 0);
+        l.setBackgroundColor(getColor(R.color.page));
+        l.setVisibility(View.GONE);
+        TextView t = new TextView(this);
+        t.setText(R.string.offline);
+        t.setTextSize(17);
+        t.setTextColor(getColor(R.color.ink));
+        t.setGravity(Gravity.CENTER);
+        l.addView(t);
+        Button b = new Button(this);
+        b.setText(R.string.retry);
+        b.setOnClickListener(v -> retry());
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        p.topMargin = dp(20);
+        l.addView(b, p);
+        return l;
+    }
+
+    private void retry() {
+        failed = false;
+        offline.setVisibility(View.GONE);
+        cover.setAlpha(1f);
+        cover.setVisibility(View.VISIBLE);
+        web.loadUrl(address(getIntent()));
+    }
+
+    private void openOutside(Uri u) {
+        String s = String.valueOf(u.getScheme());
+        if (!s.equals("https") && !s.equals("tel") && !s.equals("mailto")) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, u));
+        } catch (ActivityNotFoundException e) {
+            say("No app on this phone can open that");
+        }
+    }
+
+    /** What the page can ask the phone to do. Only LW Orders' own page is ever loaded here. */
+    private class Bridge {
+        /** Opens Android's save screen. The page hears back through lwSaved(true or false). */
+        @JavascriptInterface
+        public void saveFile(String base64, String name, String type) {
+            byte[] data = Base64.decode(base64, Base64.DEFAULT);
+            runOnUiThread(() -> {
+                saving = data;
+                Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, name);
+                try {
+                    startActivityForResult(i, SAVE_FILE);
+                } catch (ActivityNotFoundException e) {
+                    saved(false);
+                    say("No app on this phone can save files");
+                }
+            });
+        }
+    }
+
+    private void saved(boolean ok) {
+        saving = null;
+        web.evaluateJavascript("window.lwSaved&&lwSaved(" + ok + ")", null);
+    }
+
+    @Override
+    protected void onActivityResult(int what, int result, Intent data) {
+        super.onActivityResult(what, result, data);
+        if (what == OPEN_FILE && chosen != null) {
+            chosen.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            chosen = null;
+        } else if (what == SAVE_FILE) {
+            boolean ok = false;
+            if (result == RESULT_OK && data != null && data.getData() != null && saving != null) {
+                try (OutputStream out = getContentResolver().openOutputStream(data.getData())) {
+                    out.write(saving);
+                    ok = true;
+                } catch (Exception e) {
+                    say("Couldn't save the file");
+                }
+            }
+            saved(ok);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (offline.getVisibility() == View.VISIBLE) { moveTaskToBack(true); return; }
+        // Closes an open panel, then steps back to Active orders, then leaves the app
+        web.evaluateJavascript("window.lwBack?lwBack():(location.pathname==='/'?false:(location.href='/',true))", r -> {
+            if (!"true".equals(r)) moveTaskToBack(true);
+        });
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+        checkForUpdate();
+    }
+
+    @Override
+    protected void onPause() {
+        CookieManager.getInstance().flush();
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        web.destroy();
+        super.onDestroy();
+    }
+
+    /** Looks at GitHub for a newer build, a few times a day at most. */
+    private void checkForUpdate() {
+        SharedPreferences p = getSharedPreferences("app", MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("checked", 0) < 6 * 3600_000L) return;
+        new Thread(() -> {
+            try {
+                HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(10000);
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                if (c.getResponseCode() != 200) return;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                try (InputStream in = c.getInputStream()) {
+                    byte[] b = new byte[8192];
+                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
+                }
+                JSONObject j = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+                int build = Integer.parseInt(j.getString("tag_name").replace("build-", ""));
+                JSONArray files = j.getJSONArray("assets");
+                String link = files.length() > 0 ? files.getJSONObject(0).getString("browser_download_url") : "";
+                p.edit().putLong("checked", now).apply();
+                if (build > BuildNumber.of(this) && link.startsWith("https://github.com/lwleatherworking-wq/lw-orders/"))
+                    runOnUiThread(() -> offerUpdate(link));
+            } catch (Exception ignored) {
+                // No connection, or GitHub is busy: look again next time
+            }
+        }).start();
+    }
+
+    private void offerUpdate(String link) {
+        if (isFinishing() || isDestroyed()) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Update available")
+                .setMessage("A new version of LW Orders is ready. When it has downloaded, open the file and tap Update. Your orders aren't affected.")
+                .setPositiveButton("Download", (d, w) -> openOutside(Uri.parse(link)))
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    private void say(String text) {
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    }
+}

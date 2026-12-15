@@ -75,11 +75,11 @@ async function startStore(){
     P.mode="local";
     try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){db=null}
     if(!db||!Array.isArray(db.orders))db=emptyDb();
-    normalise();render();return;
+    normalise();render();openLink(true);return;
   }
   P.store=dbCap;P.uid=uid;P.col=dbCap.collection("data/users/"+uid);
   let snap;
-  try{snap=await P.col.get()}catch(e){P.mode="local";P.err=e&&e.code;try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}if(!db||!Array.isArray(db.orders))db=emptyDb();normalise();render();return}
+  try{snap=await P.col.get()}catch(e){P.mode="local";P.err=e&&e.code;try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}if(!db||!Array.isArray(db.orders))db=emptyDb();normalise();render();openLink(true);return}
   const {d,hasData}=fromDocs(snap.docs);
   snap.docs.forEach(x=>P.written.set(x.id,stable(x.data())));
   if(hasData){db=d}
@@ -88,7 +88,7 @@ async function startStore(){
     let local=null;try{local=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}
     db=local&&Array.isArray(local.orders)?local:emptyDb();freshStart=!(local&&local.orders&&local.orders.length);
   }
-  P.mode="online";normalise();render();saveNow();
+  P.mode="online";normalise();render();saveNow();openLink(false);
   // Live updates from your other devices
   P.col.onSnapshot(qs=>{
     let changed=false;
@@ -111,8 +111,22 @@ async function startStore(){
     });
     if(changed){localSave();safeRender()}
   },e=>{P.err=e&&e.code;renderNav()});
-  syncShopify(false);
+  syncShopify(false).then(()=>openLink(true));
 }
+/* A link ending #order-<id> opens that order: the phone widget uses these.
+   last: the sync has finished, so an order that still isn't here won't turn up */
+let linkId=null;
+function readLink(){const m=/^#order-([A-Za-z0-9-]{1,80})$/.exec(location.hash||"");if(!m)return false;linkId=m[1];
+  try{history.replaceState(history.state,"",location.pathname+location.search)}catch(_){}   // so the same link works again later
+  return true}
+function openLink(last){
+  if(!linkId||!db)return;
+  const o=db.orders.find(x=>x.id===linkId||x.shopify&&String(x.shopify.id).split("/").pop()===linkId);
+  if(o){linkId=null;view.missing=null;go({page:"order",id:o.id,tab:"info",from:"",ci:-1});return}
+  if(last){view.missing=linkId;linkId=null;go({page:"active"})}else toast("Finding that order…");
+}
+readLink();
+window.addEventListener("hashchange",()=>{if(!readLink()||!db)return;openLink(false);if(linkId)syncShopify(false).then(()=>openLink(true))});
 function newCosting(){
   const s=db.settings, ch=CHANNELS[s.channel]||CHANNELS.market;
   const lr=s.hideSize?+(s.hidePrice/s.hideSize).toFixed(2):10;
@@ -269,7 +283,7 @@ function renderActive(){
   const ex=db.orders.some(o=>o.example);
   let shown=view.filter==="all"?list:list.filter(o=>o.status===view.filter);
   shown=[...shown].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
-  return `${ex?`<div class="banner"><span>These are example orders so you can see how it works.</span><button class="btn small ghost" data-act="clearEx">Clear examples</button></div>`:""}
+  return `${view.missing?`<div class="banner"><span>That order isn't in this app. It may be one your sync settings leave out.</span><span>${/^\d+$/.test(view.missing)?`<a class="extlink" style="margin:0 12px 0 0" href="https://admin.shopify.com/store/1vw01b-1r/orders/${view.missing}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}<button class="btn small ghost" data-act="missOk">Dismiss</button></span></div>`:""}${ex?`<div class="banner"><span>These are example orders so you can see how it works.</span><button class="btn small ghost" data-act="clearEx">Clear examples</button></div>`:""}
   <div class="pagehead"><h1>Active orders</h1><button class="btn ghost" data-act="etsyOpen">+ Add Etsy order</button></div>
   <div class="summary">
     <div><b>${list.length}</b><span>Open orders</span></div>
@@ -1669,6 +1683,15 @@ main.addEventListener("keydown",e=>{
 document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(b)act(b.dataset.act,b)});
 
 function runRefresh(sel){const y=window.scrollY;render();window.scrollTo(0,y);main.querySelector(sel)?.focus({preventScroll:true})}
+// The phone's Back button: close what's open, then go back to Active orders. False means there's nowhere further back
+window.lwBack=()=>{
+  if(!db||PUSH.busy)return !!db;
+  if(lbPending){lbPending=null;lbRender();return true}
+  if(etsyImp){etsyImp=null;etsyModalRender();return true}
+  if(pushOpen){pushOpen=null;pushModalRender();return true}
+  const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
+  if(view.page!=="active"){go({page:"active"});return true}
+  return false};
 function setStatus(o,v){
   if(o.status===v)return;const wasOpen=isActive(o);o.status=v;addLog(o,"Status: "+STATUS[v]);
   if(!isActive(o)&&!o.completed)o.completed=today();
@@ -1683,6 +1706,7 @@ function act(a,b){
   const o=cur();
   switch(a){
     case "nav":go({page:b.dataset.page,from:""});break;
+    case "missOk":view.missing=null;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
