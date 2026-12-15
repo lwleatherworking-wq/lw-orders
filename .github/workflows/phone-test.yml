@@ -8,7 +8,7 @@ jobs:
   try:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    strategy: { fail-fast: false, matrix: { api: [34] } }
+    strategy: { fail-fast: false, matrix: { api: [34], go: [1, 2, 3, 4, 5, 6] } }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -24,4 +24,4 @@ jobs:
         with: { api-level: "${{ matrix.api }}", target: google_apis, arch: x86_64, profile: pixel_5, disable-animations: true, working-directory: android, script: ./phone-test.sh }
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: "pictures-${{ matrix.api }}", path: android/pictures, if-no-files-found: ignore }
+        with: { name: "pictures-${{ matrix.api }}-${{ matrix.go }}", path: android/pictures, if-no-files-found: ignore }
