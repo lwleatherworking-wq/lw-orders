@@ -386,6 +386,11 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .lb-foot{display:flex;justify-content:flex-end;gap:8px;margin-top:16px}
 .add-row{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:700px){.lb-body{grid-template-columns:1fr}.lb-card{padding:14px}.lb-prev{min-height:160px}}
+/* shop pictures */
+.pic{width:56px;height:56px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden;flex:none;display:block}.pic img{width:100%;height:100%;object-fit:cover;display:block}
+.items li:has(.pic)>span:nth-child(2){flex:1;min-width:0}
+.jitem:has(.pic){grid-template-columns:44px 84px minmax(0,1fr) auto;gap:10px}.jitem .pic{width:84px;height:84px}
+@media (max-width:600px){.jitem:has(.pic){grid-template-columns:36px 72px minmax(0,1fr) auto;gap:8px}.jitem .pic{width:72px;height:72px}}
 /* photos and backups */
 .phs{display:flex;flex-wrap:wrap;gap:10px}
 .ph{position:relative;width:96px;height:96px;padding:0;border:1px solid var(--line);background:var(--bg);overflow:hidden;display:grid;place-items:center;font-size:.8rem;line-height:1.25;text-align:center;border-radius:6px}

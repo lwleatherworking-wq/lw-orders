@@ -16,7 +16,7 @@ let ready = null;
 const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q))).catch(e => { ready = null; throw e; }));
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
-const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
+const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
 const FILES = /^\/(app\.js|store\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
 const raw = text => new Response(text, { headers: { ...HEAD, "content-type": "application/json" } });
 const MAX = 900_000, CHANGES = ["draftOrderCreate", "draftOrderComplete", "inventorySetQuantities"];

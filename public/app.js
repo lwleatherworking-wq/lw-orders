@@ -905,12 +905,29 @@ function fromShopify(so,src){
   const rec=(so.note||"").match(/receipt\s*#?\s*(\d+)/i);
   o.shopify={id:so.id,name:so.name,src,receipt:rec?rec[1]:"",financial:so.displayFinancialStatus,fulfillment:so.displayFulfillmentStatus,
     fulfilledSeen:isFulfilled(so),cancelledSeen:!!so.cancelledAt,total:amt(so.totalPriceSet),
-    items:items.map(li=>({title:li.title,variant:vt(li).replace(/^ \(|\)$/g,""),sku:li.sku||"",qty:li.quantity,price:amt(li.originalUnitPriceSet)}))};
+    items:items.map(li=>({title:li.title,variant:vt(li).replace(/^ \(|\)$/g,""),sku:li.sku||"",qty:li.quantity,price:amt(li.originalUnitPriceSet),img:picOk(li.image&&li.image.url)}))};
   if(so.cancelledAt){o.status="cancelled";o.completed=so.cancelledAt.slice(0,10)}
   else if(isFulfilled(so)){o.status="completed";o.completed=((arr(so.fulfillments)[0]||{}).createdAt||so.updatedAt).slice(0,10)}
   else o.status="new";
   o.log=[{t:new Date().toISOString(),text:`Imported from ${SRC[src].label} (Shopify ${so.name}${o.shopify.receipt?`, Etsy receipt ${o.shopify.receipt}`:""})`}];
   return o;
+}
+/* Shop pictures: Shopify's own picture of the version ordered, shown straight from Shopify */
+const picOk=u=>/^https:\/\/cdn\.shopify\.com\/[^\s"'<>]+$/.test(u||"")?u:"";
+const picAt=(u,w)=>u+(u.includes("?")?"&":"?")+"width="+w;
+const picBtn=(u,t)=>picOk(u)?`<button class="pic" data-act="picOpen" data-src="${esc(u)}" data-title="${esc(t)}" aria-label="See picture of ${esc(t)}"><img alt="" loading="lazy" src="${esc(picAt(u,240))}"></button>`:"";
+// Orders that came in before pictures did: fetch theirs once. "" means there isn't one
+async function picFill(mcp){
+  const need=db.orders.filter(o=>o.shopify&&/^gid:\/\/shopify\/Order\/\d+$/.test(o.shopify.id)&&(o.shopify.items||[]).some(i=>i.img===undefined));
+  need.sort((a,b)=>isActive(b)-isActive(a)||(b.created||"").localeCompare(a.created||""));
+  for(let k=0;k<need.length;k+=25){
+    const part=need.slice(k,k+25),res=await mcp.callTool(SHOPIFY,"graphql_query",{query:`query($ids:[ID!]!){ nodes(ids:$ids){ ... on Order{ id lineItems(first:30){ nodes{ title sku image{ url } } } } } }`,variables:{ids:part.map(o=>o.shopify.id)}},{cache:false});
+    const got=res.payload&&res.payload.data&&res.payload.data.nodes;if(!Array.isArray(got))return;
+    part.forEach(p=>{const o=db.orders.find(x=>x.id===p.id);if(!o||!o.shopify)return;   // another device may have changed it meanwhile
+      const l=arr((got.find(x=>x&&x.id===o.shopify.id)||{}).lineItems?.nodes);
+      (o.shopify.items||[]).forEach((i,n)=>{if(i.img!==undefined)return;const m=l[n]&&l[n].title===i.title?l[n]:l.find(x=>x.title===i.title&&(x.sku||"")===(i.sku||""));i.img=picOk(m&&m.image&&m.image.url)})});
+    save();safeRender();
+  }
 }
 function updateFromShopify(o,so){
   const sh=o.shopify;let ch=false;
@@ -968,7 +985,7 @@ const ORDER_FIELDS=`id name createdAt updatedAt cancelledAt sourceName tags note
   subtotalPriceSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } totalPriceSet { shopMoney { amount } }
   customer { displayName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } } shippingAddress { name address1 address2 city zip country }
   fulfillments(first: 1) { createdAt }
-  lineItems(first: 30) { nodes { title variantTitle sku quantity customAttributes { key value } originalUnitPriceSet { shopMoney { amount } } } }`;
+  lineItems(first: 30) { nodes { title variantTitle sku quantity image { url } customAttributes { key value } originalUnitPriceSet { shopMoney { amount } } } }`;
 const SY={busy:false,perm:null,code:null};
 const SYNC_MSG={
   needs_reauth:"Shopify has stopped accepting this app's key. Check the connection page in Setup.",
@@ -1006,7 +1023,7 @@ async function syncShopify(manual){
     db.sync.lastPull=started.toISOString();
     await linkDrafts(mcp);
     applyShopify({syncedAt:new Date().toISOString(),ok:true,error:null,shop:SHOP_DOMAIN,orders:all});
-    SY.perm="granted";
+    SY.perm="granted";picFill(mcp).catch(()=>{});   // if it fails, the next sync tries again
     if(!STOCK||Date.now()-new Date(STOCK.at)>10*60000)loadStock(false);
     if(manual)toast(all.length?`Synced: ${all.length} order${all.length===1?"":"s"} checked`:"Synced: nothing new");
   }catch(e){
@@ -1302,7 +1319,7 @@ function onlineCard(o){
       <div><span>Dispatch</span><span>${niceStatus(sh.fulfillment)}</span></div>
       ${sh.receipt?`<div><span>Etsy receipt</span><span>#${esc(sh.receipt)}</span></div>`:""}
       <div><span>Customer paid</span><span>${gbp(sh.total)}</span></div></div>
-    <ul class="items">${(sh.items||[]).map(li=>`<li><span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
+    <ul class="items">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
     ${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}
   </section>`;
 }
@@ -1328,7 +1345,7 @@ function runList(){
 const runNote=o=>String(o.notes||"").split("\n").filter(l=>!/^\s*Synced from Etsy receipt #?\d+\s*$/i.test(l)).join("\n").trim();
 function runItems(o){
   const sh=o.shopify&&o.shopify.items&&o.shopify.items.length?o.shopify.items:null;
-  const out=sh?sh.map((li,i)=>({key:"i"+i,qty:li.qty,title:li.title,variant:li.variant,sku:li.sku,sub:[]}))
+  const out=sh?sh.map((li,i)=>({key:"i"+i,qty:li.qty,title:li.title,variant:li.variant,sku:li.sku,img:li.img,sub:[]}))
     :[{key:"i0",qty:Math.max(1,Math.round(n(o.qty))),title:o.item||"Untitled order",variant:"",sku:"",sub:[]}];
   (o.extras||[]).filter(exOn).forEach((x,i)=>out.push({key:"x"+i,qty:exQ(x),title:x.desc||"Extra item",variant:"",sku:"",sub:specOf(x.spec)}));
   return out;
@@ -1367,7 +1384,7 @@ function runLines(o,k){
 }
 function runBlock(o,k){
   const tk=o.ticks||{},h=(x="")=>`<h3><span>${RUN_LABEL[k]}</span>${x}</h3>`;
-  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span><span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
+  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span>${picBtn(i.img,i.title)}<span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
   if(k==="bench")return `<section class="jb wide">${h()}<textarea data-bench="${esc(o.id)}" aria-label="My workshop note for ${esc(o.num)}" placeholder="Anything to remember at the bench">${esc(o.benchNote||"")}</textarea></section>`;
   if(k==="stages"){const s=runStages(o);return s.length?`<section class="jb wide">${h()}<div class="jstages">${s.map(x=>`<button class="jstage" data-act="runTick" data-id="${esc(o.id)}" data-k="${esc("s:"+x.name)}" aria-pressed="${!!tk["s:"+x.name]}">${esc(x.name)}${x.mins?` · ${minTxt(x.mins)}`:""}</button>`).join("")}</div></section>`:""}
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
@@ -1799,6 +1816,7 @@ function act(a,b){
     case "phAdd":phFor=b.dataset.id;document.getElementById("photoFile").click();break;
     case "phOpen":phOpen(b.dataset.id,b.dataset.p);break;
     case "phRetry":{const p=phList(b.dataset.id).find(x=>x.id===b.dataset.p);if(p)phSend(p);break}
+    case "picOpen":PH.open={src:b.dataset.src,title:b.dataset.title};phModal();break;
     case "phClose":phClose();break;
     case "phStep":phStep(+b.dataset.d);break;
     case "phSave":phSave();break;
@@ -1911,6 +1929,7 @@ async function phOpen(id,pid){
 function phModal(){
   let box=document.getElementById("photoModal");const O=PH.open;if(!O){box?.remove();return}
   const isNew=!box;if(isNew){box=document.createElement("div");box.id="photoModal";box.className="lb-wrap";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Photo");box.tabIndex=-1;document.body.appendChild(box)}
+  if(O.src){box.innerHTML=`<div class="lb-card ph-view"><div class="lb-head"><h2>${esc(O.title)}</h2><button class="x" data-act="phClose" aria-label="Close">×</button></div><div class="ph-big"><img alt="${esc(O.title)}" src="${esc(picAt(O.src,1400))}"></div></div>`;if(isNew)box.focus();return}
   const l=phShown(O.id),i=l.findIndex(p=>p.id===O.pid),p=l[i],full=PH.full.get(O.pid),o=db.orders.find(x=>x.id===O.id);if(!p){phClose();return}
   box.innerHTML=`<div class="lb-card ph-view"><div class="lb-head"><h2>${esc(o?o.num+" · "+(o.item||"Order"):"Photo")}${l.length>1?` · ${i+1} of ${l.length}`:""}</h2><button class="x" data-act="phClose" aria-label="Close">×</button></div>
     <div class="ph-big">${full?`<img alt="Photo ${i+1}" src="${phSrc(full)}">`:`<p class="muted">${esc(O.err||"Opening…")}</p>`}</div>
@@ -1918,7 +1937,7 @@ function phModal(){
   if(isNew)box.focus();
 }
 function phClose(){PH.open=null;phModal()}
-function phStep(d){if(!PH.open)return;const l=phShown(PH.open.id),i=l.findIndex(p=>p.id===PH.open.pid);if(l.length>1)phOpen(PH.open.id,l[(i+d+l.length)%l.length].id)}
+function phStep(d){if(!PH.open||PH.open.src)return;const l=phShown(PH.open.id),i=l.findIndex(p=>p.id===PH.open.pid);if(l.length>1)phOpen(PH.open.id,l[(i+d+l.length)%l.length].id)}
 async function phSave(){
   const O=PH.open,f=O&&PH.full.get(O.pid);if(!f)return;const o=db.orders.find(x=>x.id===O.id),i=phShown(O.id).findIndex(p=>p.id===O.pid);
   const by=Uint8Array.from(atob(f),c=>c.charCodeAt(0));await saveFile(`LW order ${(o?o.num:"").replace("#","")} photo ${i+1}.jpg`,new Blob([by],{type:"image/jpeg"}),"Photo saved");
@@ -1931,6 +1950,8 @@ async function phBack(id,pid){const p=phList(id).find(x=>x.id===pid);if(!p)retur
 document.getElementById("photoFile").addEventListener("change",e=>{const f=[...e.target.files];e.target.value="";if(f.length&&phFor)phAdd(phFor,f)});
 document.addEventListener("keydown",e=>{if(!PH.open)return;if(e.key==="Escape")phClose();else if(e.key==="ArrowLeft")phStep(-1);else if(e.key==="ArrowRight")phStep(1)});
 document.addEventListener("click",e=>{if(e.target.id==="photoModal")phClose()});
+// No signal, or the picture has gone from Shopify: leave it out rather than show a broken one
+document.addEventListener("error",e=>{const p=e.target.closest&&e.target.closest(".pic");if(p)p.remove()},true);
 // On the PC: drop pictures on the Photos box
 for(const t of ["dragover","dragleave","drop"])document.addEventListener(t,e=>{const s=e.target.closest&&e.target.closest("[data-phdrop]");if(!s||!e.dataTransfer||![...e.dataTransfer.types].includes("Files"))return;
   e.preventDefault();s.classList.toggle("drop",t==="dragover");if(t==="drop"&&e.dataTransfer.files.length)phAdd(s.dataset.phdrop,[...e.dataTransfer.files])});
