@@ -12,6 +12,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Base64;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
@@ -67,8 +68,12 @@ public class MainActivity extends Activity {
         offline = makeOffline();
         root.addView(offline);
         web.loadUrl(address(getIntent()));
-        Alerts.makeChannel(this);
-        RefreshJob.schedule(this);
+        try {
+            Alerts.makeChannel(this);
+            RefreshJob.schedule(this);
+        } catch (RuntimeException e) {
+            Log.e("LWOrders", "Background checks are off", e);   // the extras must never stop the app opening
+        }
     }
 
     /** A tap on the widget or an alert names an order; anything else opens the list. */
