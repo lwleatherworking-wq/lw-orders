@@ -1,5 +1,7 @@
 import { signedIn, makeCookie, checkPasscode, tooMany } from "./auth.js";
 import { getPass, forget, gql, missing, ShopifyError } from "./shopify.js";
+import { SCHEMA, okId, since, put, remove } from "./docs.js";
+import { sales } from "./sales.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -9,7 +11,51 @@ const json = (o, status = 200) => new Response(JSON.stringify(o), { status, head
 const go = (to, more = {}) => new Response(null, { status: 303, headers: { ...HEAD, location: to, ...more } });
 
 let ready = null;
-const setUp = env => (ready ??= env.DB.prepare("CREATE TABLE IF NOT EXISTS tries (at INTEGER NOT NULL)").run().catch(e => { ready = null; throw e; }));
+const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q))).catch(e => { ready = null; throw e; }));
+
+// The app's page: its own scripts only, so text from an order or a customer can never run as code
+const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
+const FILES = /^\/(app\.js|store\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
+const raw = text => new Response(text, { headers: { ...HEAD, "content-type": "application/json" } });
+const MAX = 900_000, CHANGES = ["draftOrderCreate", "draftOrderComplete", "inventorySetQuantities"];
+// The app may read anything its key allows, but change only these three things
+export const allowed = (query, change) => {
+  const q = String(query).replace(/"(?:[^"\\\n]|\\.)*"/g, '""').replace(/#.*/g, ""), m = /^\s*(query|mutation|\{)/.exec(q);
+  if (!m || /\bsubscription\b/.test(q)) return false;
+  if (!change) return m[1] !== "mutation" && !/\bmutation\b/.test(q);
+  const inside = /^\s*mutation\s*(?:\w+\s*)?(?:\([^)]*\)\s*)?\{\s*(\w+)/.exec(q);
+  return !!inside && CHANGES.includes(inside[1]) && (q.match(/\b(mutation|query)\b/g) || []).length === 1 && topFields(q) === 1;
+};
+// How many fields the operation asks for at its top level
+const topFields = q => { let depth = 0, round = 0, n = 0, word = false, seenField = false;
+  for (const c of q.slice(q.indexOf("{", q.indexOf(")") > 0 && /^\s*mutation[^{]*\(/.test(q) ? q.indexOf(")") : 0))) {
+    if (c === "(") round++; else if (c === ")") round--;
+    else if (!round && c === "{") { depth++; word = false; } else if (!round && c === "}") { depth--; word = false; }
+    else if (!round && depth === 1 && /[\w]/.test(c)) { if (!word && !seenField) n++; word = true; seenField = false; }
+    else { if (c === "@") seenField = true; word = false; } }
+  return n; };
+async function api(req, env, url) {
+  const path = url.pathname, m = req.method;
+  if (path === "/api/status") return json(await status(env));
+  if (path === "/api/sales") return json(await sales(env));
+  if (path === "/api/docs" && m === "GET") return raw(await since(env, Math.max(0, parseInt(url.searchParams.get("since"), 10) || 0)));
+  if (path.startsWith("/api/docs/")) {
+    const id = decodeURIComponent(path.slice(10)); if (!okId(id)) return json({ error: "That isn't an order" }, 400);
+    if (m === "DELETE") return id === "meta" ? json({ error: "Settings can't be deleted" }, 400) : json({ rev: await remove(env, id) });
+    if (m === "PUT") {
+      const text = await req.text(); if (text.length > MAX) return json({ error: "That order is too large to save", code: "quota_exceeded" }, 413);
+      let body; try { body = JSON.parse(text).body; } catch {}
+      if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Nothing to save" }, 400);
+      return json({ rev: await put(env, id, JSON.stringify(body)) });
+    }
+  }
+  if (path === "/api/shopify" && m === "POST") {
+    const { query, variables, change } = await req.json();
+    if (!allowed(query, change)) return json({ error: "The app isn't allowed to do that in Shopify", code: "not_in_manifest" }, 403);
+    const r = await gql(env, query, variables); return json({ data: r.data, errors: r.errors });
+  }
+  return json({ error: "Not found" }, 404);
+}
 
 // Step 1: can this service do everything the app will need? Each check says what went wrong in plain words.
 export async function status(env) {
@@ -34,9 +80,10 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true });
+    if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
     const lacks = ["APP_PASSCODE", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"].filter(k => !env[k]);
     if (lacks.length) return html(page("Setup", `<h1>Not set up yet</h1><p>These are missing from GitHub: ${lacks.join(", ")}.</p>`), 503);
-    if (post && req.headers.get("origin") !== url.origin) return json({ error: "Wrong origin" }, 403);
+    if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("origin") !== url.origin) return json({ error: "Wrong origin" }, 403);
     try {
       await setUp(env);
       if (path === "/login" && post) {
@@ -46,11 +93,16 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") return html(statusPage(await status(env)));
-      if (path === "/api/status") return json(await status(env));
+      if (path === "/") { const r = await env.ASSETS.fetch(new Request(url.origin + "/app.html")); return new Response(r.body, { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8" } }); }
+      if (path === "/check") return html(statusPage(await status(env)));
+      if (path.startsWith("/api/")) {
+        try { return await api(req, env, url); }
+        catch (e) { if (e instanceof ShopifyError) return json({ error: e.message, code: "tool_error" }, 502); throw e; }
+      }
       return html(page("Not found", "<h1>Page not found</h1>"), 404);
     } catch (e) {
       console.error(e);
+      if (path.startsWith("/api/")) return json({ error: "The online service had a problem. Try again in a minute.", code: "server_unavailable" }, 500);
       return html(page("Problem", "<h1>Something went wrong</h1><p>Try again in a minute.</p>"), 500);
     }
   },

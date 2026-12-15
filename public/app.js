@@ -1,0 +1,2019 @@
+"use strict";
+const KEY="lwOrders.v1", SQCM=929.0304;
+const ACTIVE=[["new","New"],["enquiry","Enquiry"],["quoted","Quoted"],["deposit","Deposit paid"],["making","In progress"],["ready","Ready"]];
+const CLOSED=[["completed","Completed"],["cancelled","Cancelled"]];
+const STATUS=Object.fromEntries([...ACTIVE,...CLOSED]);
+const SOURCES=["Farmers market","At home","Etsy","Shopify / website","Phone or message","Repeat customer","Other"];
+const CHANNELS={market:{label:"Market / in person",pct:1.69,fix:0},etsy:{label:"Etsy",pct:10.5,fix:0.36},shopify:{label:"Shopify",pct:2,fix:0.25},cash:{label:"Cash / bank transfer",pct:0,fix:0}};
+
+const n=v=>{const x=parseFloat(v);return isFinite(x)?x:0};
+const gbp=v=>"£"+(isFinite(v)?v:0).toFixed(2);
+const gbp0=v=>{v=isFinite(v)?v:0;return "£"+(Math.abs(v%1)<.005?v.toFixed(0):v.toFixed(2))};
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const today=()=>new Date().toISOString().slice(0,10);
+const addDays=d=>{const t=new Date();t.setDate(t.getDate()+d);return t.toISOString().slice(0,10)};
+const fmtDate=s=>s?new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}):"—";
+const fmtShort=s=>s?new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"—";
+const daysUntil=s=>s?Math.round((new Date(s+"T12:00")-new Date(today()+"T12:00"))/864e5):null;
+
+/* ---------- data ---------- */
+const DEFAULT_SETTINGS={rate:18,waste:25,hidePrice:120,hideSize:12,overHr:2,overFlat:0.5,margin:30,rounding:"5",vat:"0",channel:"market",
+  stages:["Pattern & cutting","Edges: bevel, burnish","Dye & finish","Saddle stitching","Personalisation"],
+  materials:[["Waxed thread",1,0.6],["Dye & edge finish",1,0.8],["Packaging",1,1.5]]};
+
+let db=null,freshStart=false;
+const KEY_LOCAL="lwOrders.online.v1";
+function emptyDb(){return {settings:structuredClone(DEFAULT_SETTINGS),orders:[],seq:1,lastBackup:null}}
+function normalise(){
+  db.settings={...structuredClone(DEFAULT_SETTINGS),...db.settings};
+  db.sync={sources:{etsy:true,web:true,pos:false,draft:false,other:false},since:null,leadDays:7,importHistory:true,dismissed:[],last:null,initialDays:30,...(db.sync||{})};
+  if(!Array.isArray(db.sync.dismissed))db.sync.dismissed=[];
+  relabelShopify();
+  // Hand-added orders use Shopify-style numbers too
+  db.orders.filter(o=>!o.shopify&&!/^#\d+$/.test(o.num)).sort((a,b)=>(a.created||"").localeCompare(b.created||"")).forEach(o=>{
+    const old=o.num;o.num=nextNum();if(old&&!o.example)addLog(o,`Renumbered from ${old} to match Shopify`)});
+}
+function numOf(n){const m=/^#(\d+)$/.exec(n||"");return m?+m[1]:0}
+function nextNum(){return "#"+(Math.max((db.sync&&db.sync.maxShopify)||0,0,...db.orders.map(o=>numOf(o.num)))+1)}
+/* Orders are kept in this page's private online store (only you can see it, on any device you're signed in on).
+   One document per order plus one for settings. A copy also stays in this browser as a safety net. */
+const P={store:null,col:null,uid:null,written:new Map(),timer:null,busy:false,again:false,mode:"loading",err:null};
+function stable(v){if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";
+  if(v&&typeof v==="object")return "{"+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}";
+  return JSON.stringify(v===undefined?null:v)}
+const docKey=o=>"o_"+String(o.id).replace(/[^A-Za-z0-9_\-.~:@+]/g,"");
+const metaBody=()=>({settings:db.settings,sync:db.sync,lastBackup:db.lastBackup||null,app:"lw-orders",v:1});
+function localSave(){try{localStorage.setItem(KEY_LOCAL,JSON.stringify(db))}catch(_){}}
+function save(){if(!db)return;localSave();clearTimeout(P.timer);P.timer=setTimeout(flush,700)}
+function saveNow(){if(!db)return;localSave();clearTimeout(P.timer);flush()}
+async function flush(){
+  if(!P.col||!db)return;
+  if(P.busy){P.again=true;return}
+  P.busy=true;
+  try{
+    const want=new Map([["meta",metaBody()]]);db.orders.forEach(o=>want.set(docKey(o),o));
+    for(const [k,v] of want){const j=stable(v);if(P.written.get(k)!==j){await P.col.doc(k).set(JSON.parse(JSON.stringify(v)));P.written.set(k,j)}}
+    for(const k of [...P.written.keys()])if(!want.has(k)){await P.col.doc(k).delete();P.written.delete(k)}
+    if(P.err){P.err=null;renderNav()}
+  }catch(e){
+    P.err=e&&e.code||"error";
+    toast(e&&e.code==="quota_exceeded"?"Online storage is full. Export a backup and delete old orders.":"Couldn't save online just now. Your changes are kept on this device and will retry.");
+    setTimeout(flush,10000);
+  }finally{P.busy=false;if(P.again){P.again=false;setTimeout(flush,300)}}
+}
+function fromDocs(docs){
+  const d=emptyDb();let meta=null;
+  docs.forEach(x=>{const b=x.data();if(!b)return;if(x.id==="meta")meta=b;else if(x.id.startsWith("o_")&&b.id)d.orders.push(structuredClone(b))});
+  if(meta){d.settings=structuredClone(meta.settings||{});d.sync=structuredClone(meta.sync||{});d.lastBackup=meta.lastBackup||null}
+  return {d,hasData:!!meta||d.orders.length>0};
+}
+async function startStore(){
+  const dbCap=await claude.use("db"),user=await claude.use("user");
+  const uid=user?await user.id():null;
+  if(!dbCap||!uid){
+    // Not signed in here (or no connection): work from this browser only
+    P.mode="local";
+    try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){db=null}
+    if(!db||!Array.isArray(db.orders))db=emptyDb();
+    normalise();render();return;
+  }
+  P.store=dbCap;P.uid=uid;P.col=dbCap.collection("data/users/"+uid);
+  let snap;
+  try{snap=await P.col.get()}catch(e){P.mode="local";P.err=e&&e.code;try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}if(!db||!Array.isArray(db.orders))db=emptyDb();normalise();render();return}
+  const {d,hasData}=fromDocs(snap.docs);
+  snap.docs.forEach(x=>P.written.set(x.id,stable(x.data())));
+  if(hasData){db=d}
+  else{
+    // First time online: start from this browser's copy if there is one, otherwise empty
+    let local=null;try{local=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}
+    db=local&&Array.isArray(local.orders)?local:emptyDb();freshStart=!(local&&local.orders&&local.orders.length);
+  }
+  P.mode="online";normalise();render();saveNow();
+  // Live updates from your other devices
+  P.col.onSnapshot(qs=>{
+    let changed=false;
+    qs.docChanges().forEach(ch=>{
+      const id=ch.doc.id;
+      if(ch.type==="removed"){
+        if(!P.written.has(id))return;
+        P.written.delete(id);
+        if(id.startsWith("o_")){const before=db.orders.length;db.orders=db.orders.filter(o=>docKey(o)!==id);changed=changed||db.orders.length!==before}
+        return;
+      }
+      const body=ch.doc.data();if(!body)return;
+      const j=stable(body);
+      if(P.written.get(id)===j)return;                       // our own write coming back
+      const local=id==="meta"?metaBody():db.orders.find(o=>docKey(o)===id);
+      if(local&&P.written.has(id)&&stable(local)!==P.written.get(id))return; // unsaved local edit wins; it is about to be written
+      P.written.set(id,j);changed=true;
+      if(id==="meta"){db.settings={...structuredClone(DEFAULT_SETTINGS),...structuredClone(body.settings||{})};db.sync={...db.sync,...structuredClone(body.sync||{})};db.lastBackup=body.lastBackup||null}
+      else if(id.startsWith("o_")&&body.id){const i=db.orders.findIndex(o=>o.id===body.id);if(i>=0)db.orders[i]=structuredClone(body);else db.orders.push(structuredClone(body))}
+    });
+    if(changed){localSave();safeRender()}
+  },e=>{P.err=e&&e.code;renderNav()});
+  syncShopify(false);
+}
+function newCosting(){
+  const s=db.settings, ch=CHANNELS[s.channel]||CHANNELS.market;
+  const lr=s.hideSize?+(s.hidePrice/s.hideSize).toFixed(2):10;
+  return {leatherRate:lr,hideSize:s.hideSize,hidePrice:s.hidePrice,leather:[["Main piece",0,0,1,lr]],waste:s.waste,
+    mat:structuredClone(s.materials),lab:s.stages.map(x=>[x,0]),rate:s.rate,overHr:s.overHr,overFlat:s.overFlat,postage:0,
+    channel:s.channel,feePct:ch.pct,feeFix:ch.fix,margin:s.margin,rounding:s.rounding,vat:s.vat};
+}
+function newOrder(){
+  const o={id:crypto.randomUUID?crypto.randomUUID():String(Date.now()+Math.random()),num:nextNum(),
+    status:"enquiry",created:today(),due:"",completed:"",item:"",qty:1,
+    customer:{name:"",phone:"",email:"",source:"Farmers market",address:""},
+    spec:{leather:"",colour:"",thread:"",hardware:"",personalisation:"",size:""},
+    notes:"",price:"",deposit:0,balancePaid:false,costing:newCosting(),log:[]};
+  addLog(o,"Order created");return o;
+}
+function addLog(o,text){o.log.unshift({t:new Date().toISOString(),text})}
+
+function seedExamples(){
+  const mk=(f)=>{const o=newOrder();o.example=true;o.log=[{t:new Date().toISOString(),text:"Example order"}];f(o);db.orders.push(o)};
+  mk(o=>{Object.assign(o,{status:"making",item:"Bi-fold wallet, initials stamped",created:addDays(-9),due:addDays(4),price:"95",deposit:30});
+    Object.assign(o.customer,{name:"Sarah Whitlock",phone:"07700 900123",source:"Farmers market"});
+    Object.assign(o.spec,{leather:"Full-grain veg tan, 3.5oz",colour:"Dark brown",thread:"Natural",personalisation:"S.W. bottom right corner",size:"Fits 6 cards + notes"});
+    o.notes="Gift for her dad. Collecting from the next market.";
+    o.costing.leather=[["Outer",22,10,1,10],["Card pockets",10,8,4,8],["Interior liner",22,9.5,1,8]];
+    o.costing.lab=[["Pattern & cutting",30],["Edges: bevel, burnish",35],["Dye & finish",25],["Saddle stitching",75],["Personalisation",15]];});
+  mk(o=>{Object.assign(o,{status:"quoted",item:"Dog collar with name plate",created:addDays(-2),due:addDays(18),price:""});
+    Object.assign(o.customer,{name:"Tom Reeve",email:"tom.r@example.com",source:"Etsy"});
+    Object.assign(o.spec,{leather:"Veg tan, 8oz",colour:"Tan",thread:"Black",hardware:"Solid brass buckle + D-ring",personalisation:"\"BRAMBLE\"",size:"Neck 42cm"});
+    o.costing.channel="etsy";o.costing.feePct=10.5;o.costing.feeFix=.36;
+    o.costing.leather=[["Collar strap",55,2.5,1,10],["Keeper",6,1.2,1,10]];
+    o.costing.mat=[["Waxed thread",1,.4],["Brass buckle",1,3.2],["Brass D-ring",1,1.1],["Name plate",1,4.5],["Packaging",1,1.5]];
+    o.costing.lab=[["Pattern & cutting",20],["Edges: bevel, burnish",30],["Dye & finish",20],["Saddle stitching",30],["Personalisation",20]];});
+  mk(o=>{Object.assign(o,{status:"completed",item:"Firefighter keyrings, station number",qty:4,created:addDays(-30),due:addDays(-16),completed:addDays(-17),price:"14",deposit:0,balancePaid:true});
+    Object.assign(o.customer,{name:"Watch Manager, Red Watch",source:"Repeat customer"});
+    o.costing.leather=[["Fob",12,3,1,10]];o.costing.mat=[["Split ring",1,.35],["Rivet",1,.2],["Packaging",1,.4]];
+    o.costing.lab=[["Pattern & cutting",8],["Edges: bevel, burnish",10],["Dye & finish",6],["Saddle stitching",0],["Personalisation",8]];});
+}
+
+/* ---------- maths ---------- */
+function compute(c,agreed){
+  let leather=0;c.leather.forEach(r=>leather+=(n(r[1])*n(r[2])*n(r[3])/SQCM)*n(r[4]));
+  leather*=1+n(c.waste)/100;
+  let mat=0;c.mat.forEach(r=>mat+=n(r[1])*n(r[2]));
+  let mins=0;c.lab.forEach(r=>mins+=n(r[1]));
+  const hrs=mins/60,labour=hrs*n(c.rate),over=hrs*n(c.overHr)+n(c.overFlat);
+  const cost=leather+mat+labour+over;
+  const m=n(c.margin)/100,fp=n(c.feePct)/100,ff=n(c.feeFix),post=n(c.postage),vat=n(c.vat)/100;
+  const denom=1-fp-m;
+  let sug=denom>0?(cost+ff+fp*post)/denom*(1+vat):NaN;
+  if(isFinite(sug)){const r=String(c.rounding);
+    if(r==="5")sug=Math.ceil(sug/5)*5;else if(r==="1")sug=Math.ceil(sug);else if(r==="99")sug=Math.ceil(sug)-.01;}
+  const hasAgreed=agreed!==""&&agreed!=null&&isFinite(parseFloat(agreed));
+  const price=hasAgreed?n(agreed):sug;
+  const net=price/(1+vat),fees=price>0?fp*(net+post)+ff:0,profit=net-fees-cost;
+  return {leather,mat,labour,over,cost,mins,hrs,suggested:sug,price,hasAgreed,net,fees,profit,
+    marginReal:net>0?profit/net:0,target:m,takeHome:profit+labour,vatAmt:price-net};
+}
+// Extra items: each has its own qty, agreed price and full costing, like the main item
+function exEnsure(o,x){
+  if(!x.costing){const c=newCosting(),m=o.costing||{};
+    ["channel","feePct","feeFix","vat","margin","rounding"].forEach(k=>{if(m[k]!=null)c[k]=m[k]});
+    if(x.cost!=null&&x.cost!==""&&n(x.cost)){c.mat=[["Bought-in cost",1,n(x.cost)]]}
+    x.costing=c}
+  if("cost" in x)delete x.cost;
+  if(!x.spec)x.spec={leather:"",colour:"",thread:"",hardware:"",size:"",personalisation:""};
+  return x}
+const SPEC_FIELDS=[["leather","Leather & weight","Leather"],["colour","Colour / dye","Colour"],["thread","Thread colour","Thread"],["hardware","Hardware","Hardware"],["size","Size / measurements","Size"],["personalisation","Personalisation","Personalisation"]];
+const specOf=sp=>SPEC_FIELDS.filter(([k])=>sp&&String(sp[k]||"").trim()).map(([k,,t])=>`${t}: ${String(sp[k]).trim()}`);
+const exOn=x=>!!(x.desc||(x.price!==""&&x.price!=null));
+const exQ=x=>Math.max(1,Math.round(n(x.qty)));
+function exCalc(o,x){return compute(exEnsure(o,x).costing,x.price)}
+function tgt(o){const i=view.ci,x=i>=0&&o.extras&&o.extras[i];return x?exEnsure(o,x):o}
+function totals(o){const r=compute(o.costing,o.price),q=Math.max(1,Math.round(n(o.qty)));
+  let exTotal=0,exProfit=0,exCost=0,exTake=0,exHrs=0;
+  (o.extras||[]).filter(exOn).forEach(x=>{const rx=exCalc(o,x),xq=exQ(x);
+    if(isFinite(rx.price))exTotal+=rx.price*xq;if(isFinite(rx.profit))exProfit+=rx.profit*xq;if(isFinite(rx.takeHome))exTake+=rx.takeHome*xq;
+    exCost+=rx.cost*xq;exHrs+=rx.hrs*xq});
+  const mainTotal=r.price*q,total=(isFinite(mainTotal)?mainTotal:0)+exTotal;
+  return {...r,q,mainTotal,exTotal,exCost,total:isFinite(mainTotal)||exTotal?total:NaN,profitTotal:r.profit*q+exProfit,takeHomeTotal:r.takeHome*q+exTake,hrsTotal:r.hrs*q+exHrs,
+    balance:o.balancePaid?0:Math.max(0,total-n(o.deposit))};}
+
+/* ---------- view state ---------- */
+let view={page:"active",id:null,tab:"info",filter:"all",q:"",from:"",qf:"open",ci:-1};
+const isActive=o=>!(o.status in Object.fromEntries(CLOSED));
+const cur=()=>db.orders.find(o=>o.id===view.id);
+function go(v){Object.assign(view,v);render();window.scrollTo(0,0)}
+
+function announceText(){
+  const L=db.sync&&db.sync.last,Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
+  const fresh=db.orders.filter(o=>o.status==="new").length;
+  if(P.mode==="local")return "No connection to your online store. Changes are saved on this device only";
+  if(P.err)return "Couldn't save online just now. Changes are kept on this device and will retry";
+  if(SY.busy)return "Checking Shopify for new orders…";
+  if(L&&!L.ok)return "Shopify sync isn't working right now. See Setup";
+  if(L&&L.ok)return `Etsy & website orders synced ${ago(L.at)}${fresh?` · ${fresh} new order${fresh===1?"":"s"} to look at`:""}`;
+  return "Connect Shopify on the Setup page to bring in Etsy and website orders";
+}
+const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
+  running:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 11h2.5L4 14.5h2.5M4 17h2.5v3.500H4"/></svg>',
+  restock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>',
+  quotes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
+  history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
+  setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
+  settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
+function renderTabbar(on,counts){
+  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Restock"],["history","History"],["settings","Settings"]];
+  if(on==="setup")on="settings";
+  const tb=document.getElementById("tabbar");if(!tb)return;
+  tb.innerHTML=items.map(([k,l])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${ICONS[k]}${counts[k]?`<span class="badge">${counts[k]}</span>`:""}<span>${l}</span></button>`).join("");
+}
+function renderNav(){
+  if(!db)return;
+  const an=document.querySelector("#announce .wrap");if(an)an.textContent=announceText();
+  const act=db.orders.filter(isActive).length,hist=db.orders.length-act;
+  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Restock",STOCK?rsLists().now.length:null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
+  const nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,qb=document.getElementById("quotesBtn");
+  if(qb){qb.innerHTML=`Quotes${nq?` <span class="qcount">${nq}</span>`:""}`;qb.setAttribute("aria-current",view.page==="quotes"||(view.page==="order"&&view.from==="quotes")?"page":"false")}
+  const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page;
+  renderTabbar(on,{active:db.orders.filter(o=>o.status==="new").length,quotes:nq,restock:STOCK?rsLists().now.length:0});
+  document.getElementById("nav").innerHTML=navs.map(([k,l,c])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${l}${c!=null?`<span class="n">${c}</span>`:""}</button>`).join("");
+}
+function render(){if(db)setTimeout(pushModalRender,0);
+  if(!db){document.getElementById("main").innerHTML='<div class="loading">Loading your orders…</div>';return}
+  const sp=document.getElementById("splash");if(sp&&!sp.classList.contains("gone")){sp.classList.add("gone");setTimeout(()=>sp.remove(),300)}
+  renderNav();
+  const m=document.getElementById("main");
+  if(view.page==="active")m.innerHTML=renderActive();
+  else if(view.page==="running")m.innerHTML=renderRunning();
+  else if(view.page==="restock"){m.innerHTML=renderRestock();if(!STOCK&&!RS.busy&&!RS.err&&!RS.tried)loadStock(false)}
+  else if(view.page==="history")m.innerHTML=renderHistory();
+  else if(view.page==="settings")m.innerHTML=renderSettings();
+  else if(view.page==="quotes")m.innerHTML=renderQuotes();
+  else if(view.page==="setup"){m.innerHTML=renderSetup();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="setup")safeRender()});}
+  else if(view.page==="order"){if(!cur())return go({page:"active"});m.innerHTML=renderOrder();if(view.tab==="costing")updateTicket();}
+  document.title=view.page==="order"&&cur()?`${cur().num} · LW Orders`:"LW Orders";
+}
+
+/* ---------- active ---------- */
+function dueInfo(o){const d=daysUntil(o.due);if(d==null)return {txt:"No due date",cls:""};
+  if(d<0)return {txt:`${-d} day${d===-1?"":"s"} overdue`,cls:"overdue"};
+  if(d===0)return {txt:"Due today",cls:"soon"};
+  if(d<=7)return {txt:`Due in ${d} day${d===1?"":"s"}`,cls:"soon"};
+  return {txt:`Due ${fmtShort(o.due)}`,cls:""};}
+
+function renderActive(){
+  const list=db.orders.filter(isActive);
+  const T=list.map(totals);
+  const value=T.reduce((a,t)=>a+(isFinite(t.total)?t.total:0),0);
+  const deposits=list.reduce((a,o)=>a+(o.balancePaid?0:n(o.deposit)),0);
+  const outstanding=T.reduce((a,t)=>a+(isFinite(t.balance)?t.balance:0),0);
+  const overdue=list.filter(o=>{const d=daysUntil(o.due);return d!=null&&d<0}).length;
+  const soon=list.filter(o=>{const d=daysUntil(o.due);return d!=null&&d>=0&&d<=7}).length;
+  const hours=T.reduce((a,t)=>a+t.hrsTotal,0);
+  const ex=db.orders.some(o=>o.example);
+  let shown=view.filter==="all"?list:list.filter(o=>o.status===view.filter);
+  shown=[...shown].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
+  return `${ex?`<div class="banner"><span>These are example orders so you can see how it works.</span><button class="btn small ghost" data-act="clearEx">Clear examples</button></div>`:""}
+  <div class="pagehead"><h1>Active orders</h1><button class="btn ghost" data-act="etsyOpen">+ Add Etsy order</button></div>
+  <div class="summary">
+    <div><b>${list.length}</b><span>Open orders</span></div>
+    <div class="${overdue?"alert":""}"><b>${overdue}</b><span>Overdue</span></div>
+    <div><b>${soon}</b><span>Due in 7 days</span></div>
+    <div><b>${gbp0(value)}</b><span>Order value</span></div>
+    <div><b>${gbp0(outstanding)}</b><span>Still to collect</span></div>
+    <div><b>${hours.toFixed(1)}h</b><span>Bench time booked</span></div>
+  </div>
+  <div class="chips" role="group" aria-label="Filter by status">
+    <button class="chip" data-act="filter" data-f="all" aria-pressed="${view.filter==="all"}">All · ${list.length}</button>
+    ${ACTIVE.map(([k,l])=>`<button class="chip" data-act="filter" data-f="${k}" aria-pressed="${view.filter===k}">${l} · ${list.filter(o=>o.status===k).length}</button>`).join("")}
+  </div>
+  ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
+   `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app on the Setup page, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Setup</button></div>"}</div>`}`;
+}
+function orderRow(o){
+  const t=totals(o),d=dueInfo(o);
+  return `<button class="orow ${d.cls}" data-act="open" data-id="${o.id}">
+    <span class="num">${o.num}${o.example?'<span class="tag-ex">example</span>':""}${o.shopify?`<br><span class="src src-${o.shopify.src}">${SRC[o.shopify.src].label}</span>`:""}</span>
+    <span><span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span><br><span class="cust">${esc(o.customer.name)||"No customer yet"}</span></span>
+    <span class="due ${d.cls}">${d.txt}</span>
+    <span><span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
+    <span class="money">${isFinite(t.total)?gbp0(t.total):"—"}<small>${t.hasAgreed?"agreed":"suggested"}</small></span>
+    <span class="money">${t.balance>0.005?gbp(t.balance):"Paid"}<small>${t.balance>0.005?"to collect":"in full"}</small></span>
+  </button>`;
+}
+
+/* ---------- history ---------- */
+function renderHistory(){
+  const all=db.orders.filter(o=>!isActive(o));
+  const q=view.q.trim().toLowerCase();
+  const list=all.filter(o=>!q||[o.num,o.item,o.customer.name,o.customer.email,o.notes].join(" ").toLowerCase().includes(q))
+    .sort((a,b)=>(b.completed||b.created).localeCompare(a.completed||a.created));
+  const done=all.filter(o=>o.status==="completed"),T=done.map(totals);
+  const rev=T.reduce((a,t)=>a+t.total,0),prof=T.reduce((a,t)=>a+t.profitTotal,0),
+        take=T.reduce((a,t)=>a+t.takeHomeTotal,0),hrs=T.reduce((a,t)=>a+t.hrsTotal,0);
+  return `<div class="pagehead"><h1>Order history</h1>
+    <input class="search" type="search" id="histSearch" placeholder="Search customer, item, order no." value="${esc(view.q)}"></div>
+  <div class="summary">
+    <div><b>${done.length}</b><span>Completed</span></div>
+    <div><b>${gbp0(rev)}</b><span>Revenue</span></div>
+    <div><b>${gbp0(prof)}</b><span>Profit after your wage</span></div>
+    <div><b>${hrs?gbp(take/hrs):"—"}</b><span>Earned per bench hour</span></div>
+  </div>
+  ${list.length?`<div class="tablewrap"><table>
+    <thead><tr><th>Order</th><th>Item</th><th class="tbl-hide">Customer</th><th class="tbl-hide">Finished</th><th class="tbl-hide">Status</th><th class="r">Price</th><th class="r tbl-hide">Profit</th></tr></thead>
+    <tbody>${list.map(o=>{const t=totals(o);return `<tr data-act="open" data-id="${o.id}" tabindex="0">
+      <td style="font-family:var(--f-mono);font-size:.85rem">${o.num}${o.example?'<span class="tag-ex">example</span>':""}</td>
+      <td>${esc(o.item)||"—"}${o.qty>1?` × ${o.qty}`:""}</td><td class="tbl-hide">${esc(o.customer.name)||"—"}</td>
+      <td class="tbl-hide">${fmtDate(o.completed)}</td><td class="tbl-hide"><span class="pill st-${o.status}">${STATUS[o.status]}</span></td>
+      <td class="r">${o.status==="cancelled"?"—":gbp(t.total)}</td><td class="r tbl-hide">${o.status==="cancelled"?"—":gbp(t.profitTotal)}</td></tr>`}).join("")}</tbody>
+  </table></div>`:`<div class="empty"><b>${all.length?"No matches":"No finished orders yet"}</b>${all.length?"Try a different search.":"Orders move here when you mark them completed or cancelled."}</div>`}`;
+}
+
+/* ---------- settings ---------- */
+function renderSettings(){
+  const s=db.settings,Q={...DEFAULT_QUOTE,...(s.quote||{})};
+  const sf=(k,l,step=".01")=>`<div><label for="s-${k}">${l}</label><input type="number" id="s-${k}" data-s="${k}" step="${step}" min="0" value="${esc(s[k])}"></div>`;
+  return `<div class="pagehead"><h1>Settings</h1></div>
+  <div class="two"><div class="stack">
+  <section class="card stitch"><h2>Defaults for new orders</h2><p class="hint">Existing orders keep their own figures.</p>
+    <div class="fields">${sf("rate","Hourly rate £",".5")}${sf("waste","Offcut waste %","1")}${sf("hidePrice","Hide / side price £")}${sf("hideSize","Hide size sq ft",".1")}
+    ${sf("overHr","Overhead £ / bench hour",".1")}${sf("overFlat","Overhead £ per item",".1")}${sf("margin","Profit margin %","1")}
+    <div><label for="s-channel">Usual sales channel</label><select id="s-channel" data-s="channel">${Object.entries(CHANNELS).map(([k,c])=>`<option value="${k}" ${s.channel===k?"selected":""}>${c.label}</option>`).join("")}</select></div>
+    <div><label for="s-rounding">Round prices</label><select id="s-rounding" data-s="rounding">${roundOpts(s.rounding)}</select></div>
+    <div><label for="s-vat">VAT</label><select id="s-vat" data-s="vat"><option value="0" ${s.vat=="0"?"selected":""}>Not registered</option><option value="20" ${s.vat=="20"?"selected":""}>Add 20%</option></select></div></div></section>
+  <section class="card stitch" id="leathersCard"><h2>Your leathers</h2><p class="hint">Each leather you buy and its price. These appear in the Leather drop-down on every order's Costing tab. Fill in the hide price and size and the £ per sq ft is worked out for you, or just type the £ per sq ft. Changing a price here doesn't alter orders you've already costed.</p>
+    ${view.id&&db.orders.some(x=>x.id===view.id)?`<p style="margin:0 0 10px"><button class="btn ghost small" data-act="open" data-id="${esc(view.id)}" data-tab="costing">← Back to the order's costing</button></p>`:""}
+    ${LTH().length?`<div class="row lth-line line-head" aria-hidden="true"><span>Leather</span><span>Hide £</span><span>Size sq ft</span><span>£ / sq ft</span><span></span></div>`:""}
+    <div class="lines">${LTH().map((x,i)=>`<div class="row lth-line"><input type="text" aria-label="Leather name" placeholder="e.g. Buttero 4oz Dark Brown" data-lth="name" data-i="${i}" value="${esc(x.name)}">
+      <input type="number" step=".01" min="0" aria-label="Hide or side price £" placeholder="Hide £" data-lth="hidePrice" data-i="${i}" value="${esc(x.hidePrice)}">
+      <input type="number" step=".1" min="0" aria-label="Hide size sq ft" placeholder="Sq ft" data-lth="hideSize" data-i="${i}" value="${esc(x.hideSize)}">
+      <input type="number" step=".01" min="0" aria-label="£ per sq ft" placeholder="£/sq ft" id="lth-rate-${i}" data-lth="rate" data-i="${i}" value="${esc(x.rate)}">
+      <button class="x" data-act="delLeather" data-i="${i}" aria-label="Remove leather">×</button></div>`).join("")}</div>
+    <button class="add" data-act="addLeather">+ Add leather</button></section>
+  <section class="card stitch"><h2>Quote PDF</h2><p class="hint">Printed on every quote.</p>
+    <div class="fields">
+      ${["tagline","website","phone","email"].map(k=>`<div class="${k==="tagline"?"span2":""}"><label for="sq-${k}">${{tagline:"Tagline under your name",website:"Website",phone:"Phone",email:"Email"}[k]}</label><input type="text" id="sq-${k}" data-sq="${k}" value="${esc(Q[k])}"></div>`).join("")}
+      <div><label for="sq-validDays">Quotes valid for (days)</label><input type="number" min="1" step="1" id="sq-validDays" data-sq="validDays" value="${esc(Q.validDays)}"></div></div>
+    <div style="margin-top:10px"><label for="sq-terms">About your piece / terms</label><textarea id="sq-terms" data-sq="terms">${esc(Q.terms)}</textarea></div></section>
+  <section class="card"><h2>Quote message</h2><p class="hint">The standard wording for the plain-text message on each quote. You can use {firstname}, {name} and {item} and they'll be filled in from the order. Orders where you've already edited the message keep your edits until you press Rebuild from order.</p>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <div><label for="sq-msgIntro">Opening (after the quote number)</label><textarea id="sq-msgIntro" data-sq="msgIntro" style="min-height:70px" placeholder="e.g. Hi {firstname}, thanks for getting in touch about the {item}. Here's your quote:">${esc(Q.msgIntro)}</textarea></div>
+      <div><label for="sq-msgOutro">Closing paragraph</label><textarea id="sq-msgOutro" data-sq="msgOutro" style="min-height:70px">${esc(Q.msgOutro)}</textarea></div>
+      <div><label for="sq-msgSignoff">Sign-off</label><textarea id="sq-msgSignoff" data-sq="msgSignoff" style="min-height:90px">${esc(Q.msgSignoff)}</textarea></div>
+    </div></section>
+  <section class="card stitch"><h2>Default workshop stages</h2><p class="hint">One per line. New orders start with these in the labour list.</p>
+    <textarea id="s-stages" data-s="stages">${esc(s.stages.join("\n"))}</textarea></section>
+  </div>
+  <div class="stack">
+  <section class="card"><h2>Shopify &amp; Etsy sync</h2><p class="hint" style="margin:0 0 12px">Connecting and sync options are on the Setup page.</p><button class="btn ghost" data-act="nav" data-page="setup">Open Setup</button></section>
+  <section class="card"><h2>Backup</h2>
+    <p class="hint" style="margin:0 0 12px">Your orders are saved in your own online store. A backup file is your own copy: export one now and then and keep it somewhere safe like Google Drive.</p>
+    <p style="margin:0 0 12px;font-size:.9rem">Last backup: <strong>${db.lastBackup?fmtDate(db.lastBackup):"never"}</strong> · ${db.orders.length} orders</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">Export backup</button><button class="btn ghost" data-act="import">Restore from backup</button></div>
+    <div id="importConfirm"></div></section>
+  </div></div>`;
+}
+const roundOpts=v=>[["5","Up to nearest £5"],["1","Up to nearest £1"],["99","To £x.99"],["0","No rounding"]].map(([k,l])=>`<option value="${k}" ${String(v)===k?"selected":""}>${l}</option>`).join("");
+
+/* ---------- order detail ---------- */
+function renderOrder(){
+  const o=cur(),t=totals(o),open=isActive(o);
+  const tabs=[["info","Info"],["costing","Costing"],["quote","Quote"]];
+  const backTo=["quotes","running"].includes(view.from)?view.from:(open?"active":"history");
+  return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",running:"Running order",active:"Active orders",history:"History"}[backTo]}</button>
+  <div class="ohead">
+    <div><div class="meta">${o.num} · started ${fmtDate(o.created)}${o.example?' <span class="tag-ex">example</span>':""}</div>
+      <h1 id="oTitle">${esc(o.item)||"New order"}</h1>
+      <div class="muted" id="oCust">${esc(o.customer.name)||"No customer yet"}</div></div>
+    <div class="statusbox">
+      <select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>
+      ${open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
+      ${shopHeadBtn(o)}
+    </div>
+  </div>
+  <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</div>
+  ${view.tab==="info"?renderInfo(o,t):view.tab==="costing"?renderCosting(o):renderQuote(o)}`;
+}
+function f(o,path,label,type="text",extra=""){
+  const v=path.split(".").reduce((a,k)=>a?.[k],o);
+  return `<div ${extra}><label for="f-${path}">${label}</label><input type="${type}" id="f-${path}" data-f="${path}" value="${esc(v)}"${type==="number"?' step="any" min="0"':""}></div>`;
+}
+function renderInfo(o,t){
+  return `<div class="two"><div class="stack">
+  <section class="card stitch"><h2>Customer</h2><div class="fields">
+    ${f(o,"customer.name","Name","text",'class="span2"')}
+    <div><label for="f-customer.source">Where from</label><select id="f-customer.source" data-f="customer.source">${SOURCES.map(s=>`<option ${o.customer.source===s?"selected":""}>${s}</option>`).join("")}</select></div>
+    ${f(o,"customer.phone","Phone","tel")}${f(o,"customer.email","Email","email",'class="span2"')}
+    ${f(o,"customer.address","Address / delivery","text",'class="span2"')}</div></section>
+  <section class="card stitch"><h2>The order</h2><div class="fields">
+    ${f(o,"item","Item","text",'class="span2"')}${f(o,"qty","Quantity","number")}
+    ${f(o,"created","Order date","date")}${f(o,"due","Due date","date")}</div></section>
+  ${extrasCard(o)}
+  <section class="card stitch"><h2>Specification</h2><div class="fields">
+    ${f(o,"spec.leather","Leather & weight")}${f(o,"spec.colour","Colour / dye")}${f(o,"spec.thread","Thread colour")}
+    ${f(o,"spec.hardware","Hardware")}${f(o,"spec.size","Size / measurements")}${f(o,"spec.personalisation","Personalisation","text")}</div></section>
+  <section class="card stitch"><h2>Notes</h2><textarea id="f-notes" data-f="notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea></section>
+  </div>
+  <div class="stack">
+  ${o.shopify?onlineCard(o):shopifyPushCard(o)}
+  <section class="card"><h2>Money</h2><div class="fields" style="grid-template-columns:1fr 1fr">
+    <div><label for="f-price">Agreed price each £</label><input type="number" step="any" min="0" id="f-price" data-f="price" value="${esc(o.price)}" placeholder="${isFinite(t.suggested)?t.suggested.toFixed(2):""}"></div>
+    ${f(o,"deposit","Deposit paid £","number")}</div>
+    <label class="check" style="margin:12px 0;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink)"><input type="checkbox" id="f-balancePaid" data-f="balancePaid" ${o.balancePaid?"checked":""}> Paid in full</label>
+    <div class="money-list" id="moneyList">${moneyList(o)}</div></section>
+  <section class="card"><h2>Activity</h2>
+    <ul class="log">${o.log.map(l=>`<li><time>${new Date(l.t).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
+    <div class="lognote"><input type="text" id="logNote" placeholder="Add a note, e.g. sent photos"><button class="btn small" data-act="addNote">Add</button></div></section>
+  <section class="card"><h2>Delete order</h2><p class="hint" style="margin:0 0 10px">Removes it completely. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
+    <button class="btn danger" data-act="delete" id="delBtn">Delete ${o.num}</button></section>
+  </div></div>`;
+}
+function moneyList(o){
+  const t=totals(o);
+  return `<div><span>${t.hasAgreed?"Agreed":"Suggested"} price${t.q>1?` × ${t.q}`:""}</span><span>${isFinite(t.mainTotal)?gbp(t.mainTotal):"—"}</span></div>
+  ${(o.extras||[]).filter(exOn).map(x=>{const rx=exCalc(o,x);return `<div><span>${esc(x.desc)||"Extra item"}${exQ(x)>1?` × ${exQ(x)}`:""}${rx.hasAgreed?"":" (suggested)"}</span><span>${isFinite(rx.price)?gbp(rx.price*exQ(x)):"—"}</span></div>`}).join("")}
+  ${t.exTotal?`<div><span>Order total</span><span>${gbp(t.total)}</span></div>`:""}
+  <div><span>Deposit</span><span>${gbp(n(o.deposit))}</span></div>
+  <div class="strong"><span>Still to collect</span><span>${gbp(t.balance)}</span></div>
+  <div><span>Cost to make</span><span>${gbp(t.cost*t.q+t.exCost)}</span></div>
+  <div><span>Profit after your wage</span><span>${isFinite(t.profitTotal)?gbp(t.profitTotal):"—"}</span></div>
+  <div><span>Bench time</span><span>${t.hrsTotal.toFixed(1)}h</span></div>
+  ${!t.hasAgreed?`<p class="hint" style="margin:6px 0 0">No agreed price yet, so this uses the suggested price from the Costing tab.</p>`:""}`;
+}
+
+/* costing tab */
+// Older orders don't have a job-wide leather price or hide size yet
+function ensureLeather(c){
+  if(c.leatherRate==null||c.leatherRate===""){const r=c.leather.find(x=>n(x[4])>0);c.leatherRate=r?n(r[4]):(db.settings.hideSize?+(n(db.settings.hidePrice)/n(db.settings.hideSize)).toFixed(2):10)}
+  if(c.hideSize==null||c.hideSize==="")c.hideSize=n(db.settings.hideSize)||12;
+  if(c.hidePrice==null||c.hidePrice==="")c.hidePrice=n(db.settings.hidePrice)||"";
+}
+const LTH=()=>db.settings.leathers||(db.settings.leathers=[]);
+const lthById=id=>id?LTH().find(x=>x.id===id):null;
+const lthLabel=x=>`${x.name||"Unnamed leather"} · ${gbp(n(x.rate))}/sq ft`;
+const lthOpts=(sel,blank)=>`<option value="">${blank}</option>`+LTH().map(x=>`<option value="${esc(x.id)}" ${x.id===sel?"selected":""}>${esc(lthLabel(x))}</option>`).join("");
+const sqft=(r)=>n(r[1])*n(r[2])*n(r[3])/SQCM;
+const fmtFt=v=>(isFinite(v)?v:0).toFixed(2)+" sq ft";
+function renderCosting(o){
+  const T=tgt(o),c=T.costing;ensureLeather(c);
+  const q=Math.max(1,Math.round(n(T.qty)));
+  const ex=o.extras||[];
+  const pick=ex.length?`<div class="chips" role="group" aria-label="Which item to cost"><button class="chip" data-act="costItem" data-i="-1" aria-pressed="${T===o}">${esc(o.item)||"Main item"}</button>${ex.map((x,i)=>`<button class="chip" data-act="costItem" data-i="${i}" aria-pressed="${T===x}">${esc(x.desc)||"Extra item "+(i+1)}</button>`).join("")}</div>
+    ${T!==o?`<p class="hint">Costing the extra item <strong>${esc(T.desc)||"Extra item "+(view.ci+1)}</strong>. Its suggested price is used on the quote unless you've set an agreed price.</p>`:""}`:"";
+  const hasLib=LTH().length>0;
+  const L=(r,i)=>`<div class="row leather-line${hasLib?" lib":""}"><input type="text" aria-label="Piece" data-row="leather" data-i="${i}" data-j="0" value="${esc(r[0])}">
+    ${hasLib?`<select aria-label="Leather for this piece" data-lrow="${i}">${lthOpts(lthById(r[5])?r[5]:"","Custom price")}</select>`:""}
+    ${[1,2,3,4].map(j=>`<input type="number" step="any" min="0" aria-label="${["","Length cm","Width cm","Number","£ per sq ft"][j]}" placeholder="${["","L cm","W cm","No.","£/sq ft"][j]}" data-row="leather" data-i="${i}" data-j="${j}" value="${esc(r[j])}">`).join("")}
+    <span class="area" id="la-${i}">${fmtFt(sqft(r))}</span>
+    <button class="x" data-act="delRow" data-list="leather" data-i="${i}" aria-label="Remove piece">×</button></div>`;
+  const M=(r,i)=>`<div class="row mat-line"><input type="text" aria-label="Item" data-row="mat" data-i="${i}" data-j="0" value="${esc(r[0])}">
+    <input type="number" step="any" min="0" aria-label="Quantity" data-row="mat" data-i="${i}" data-j="1" value="${esc(r[1])}">
+    <input type="number" step="any" min="0" aria-label="£ each" data-row="mat" data-i="${i}" data-j="2" value="${esc(r[2])}">
+    <button class="x" data-act="delRow" data-list="mat" data-i="${i}" aria-label="Remove item">×</button></div>`;
+  const B=(r,i)=>`<div class="row lab-line"><input type="text" aria-label="Stage" data-row="lab" data-i="${i}" data-j="0" value="${esc(r[0])}">
+    <input type="number" step="5" min="0" aria-label="Minutes" data-row="lab" data-i="${i}" data-j="1" value="${esc(r[1])}">
+    <button class="x" data-act="delRow" data-list="lab" data-i="${i}" aria-label="Remove stage">×</button></div>`;
+  const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
+  return `${pick}<div class="two"><div class="stack">
+  <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">item${q===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.</span></div>
+  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or import them from your LightBurn template.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>
+    <div class="fields" style="margin-bottom:14px">
+      <div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div>
+      ${cf("leatherRate","Leather £ per sq ft",".01")}
+      ${cf("waste","Offcut waste %","1")}
+      ${cf("hideSize","Hide / side size sq ft",".1")}
+      <div><label for="c-hidePrice">Hide / side price £</label><div style="display:flex;gap:6px"><input type="number" id="c-hidePrice" data-c="hidePrice" step=".01" min="0" value="${esc(c.hidePrice)}"><button class="btn ghost small" data-act="rateFromHide" title="Set £ per sq ft from the hide price and size">Use</button></div></div>
+    </div>
+    <div class="row leather-line line-head lh${hasLib?" lib":""}" aria-hidden="true"><span>Piece</span>${hasLib?"<span>Leather</span>":""}<span>L cm</span><span>W cm</span><span>No.</span><span>£ / sq ft</span><span>Area</span><span></span></div>
+    <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from LightBurn file: ${esc(c.lbFile)}</p>`:""}
+    <div class="need" id="tNeed" aria-live="polite"></div></section>
+  <section class="card stitch"><h2>Materials &amp; hardware <span class="tot" id="tMat"></span></h2>
+    <div class="row mat-line line-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>£ each</span><span></span></div>
+    <div class="lines">${c.mat.map(M).join("")}</div><button class="add" data-act="addRow" data-list="mat">+ Add item</button>
+    <p class="hint" id="tMatJob" style="margin:10px 0 0"></p></section>
+  <section class="card stitch"><h2>Labour <span class="tot" id="tLab"></span></h2>
+    <div class="fields" style="margin-bottom:12px">${cf("rate","Hourly rate £",".5")}<div><label>Time per item</label><div class="calc" id="tTime"></div></div></div>
+    <div class="row lab-line line-head" aria-hidden="true"><span>Stage</span><span>Minutes</span><span></span></div>
+    <div class="lines">${c.lab.map(B).join("")}</div><button class="add" data-act="addRow" data-list="lab">+ Add stage</button>
+    <p class="hint" id="tLabJob" style="margin:10px 0 0"></p></section>
+  <section class="card stitch"><h2>Overheads <span class="tot" id="tOver"></span></h2>
+    <div class="fields">${cf("overHr","£ per bench hour",".1")}${cf("overFlat","£ flat per item",".1")}${cf("postage","Postage charged £")}</div></section>
+  </div>
+  <aside class="ticket" aria-live="polite"><h2>Price ticket</h2>
+    <div class="fields">
+      <div><label for="c-channel">Selling through</label><select id="c-channel" data-c="channel">${Object.entries(CHANNELS).map(([k,v])=>`<option value="${k}" ${c.channel===k?"selected":""}>${v.label}</option>`).join("")}</select></div>
+      ${cf("margin","Margin %","1")}${cf("feePct","Fees %")}${cf("feeFix","Fee £ per sale")}
+      <div><label for="c-rounding">Round price</label><select id="c-rounding" data-c="rounding">${roundOpts(c.rounding)}</select></div>
+      <div><label for="c-vat">VAT</label><select id="c-vat" data-c="vat"><option value="0" ${c.vat=="0"?"selected":""}>Not registered</option><option value="20" ${c.vat=="20"?"selected":""}>Add 20%</option></select></div>
+    </div>
+    <div><div class="price" id="tPrice"></div><div class="pnote" id="tNote"></div></div>
+    <div class="bar" id="tBar" role="img" aria-label="Where the price goes"></div><div class="legend" id="tLegend"></div>
+    <div class="bd" id="tBd"></div>
+    <button class="btn" data-act="useSuggested" id="useSug">Set as agreed price</button>
+  </aside></div>`;
+}
+function updateTicket(){
+  const o=cur();if(!o||view.tab!=="costing")return;
+  const T=tgt(o),c=T.costing,r=compute(c,T.price),s=compute(c,"");const $=id=>document.getElementById(id);
+  $("tLeather").textContent=gbp(r.leather);$("tMat").textContent=gbp(r.mat);$("tLab").textContent=gbp(r.labour);$("tOver").textContent=gbp(r.over);
+  $("tTime").textContent=`${Math.floor(r.mins/60)}h ${String(Math.round(r.mins%60)).padStart(2,"0")}m`;
+  // Material needed for the quote
+  const q=Math.max(1,Math.round(n(T.qty))),w=n(c.waste)/100;
+  c.leather.forEach((row,i)=>{const e=$("la-"+i);if(e)e.textContent=fmtFt(sqft(row))});
+  const net=c.leather.reduce((a,row)=>a+sqft(row),0),gross=net*(1+w),job=gross*q,hs=n(c.hideSize);
+  const hides=hs>0&&job>0?Math.ceil(job/hs):0,spare=hides*hs-job;
+  const need=$("tNeed");
+  if(need)need.innerHTML=net>0?`
+    <div><span>Leather per item</span><span>${fmtFt(net)} + ${n(c.waste)}% waste = <strong>${fmtFt(gross)}</strong> · ${gbp(r.leather)}</span></div>
+    ${q>1?`<div class="strong"><span>For ${q} items</span><span>${fmtFt(job)} · ${gbp(r.leather*q)}</span></div>`:""}
+    ${hides?`<div><span>Hides / sides needed</span><span>${hides} × ${hs} sq ft · about ${spare.toFixed(1)} sq ft left over</span></div>`:""}
+    ${hides&&n(c.hidePrice)?`<div><span>Cost to buy ${hides===1?"that hide":"those hides"}</span><span>${gbp(hides*n(c.hidePrice))}</span></div>`:""}`
+    :`<p class="hint">Add the pieces for one item to see how much leather the job needs.</p>`;
+  const mj=$("tMatJob");if(mj)mj.textContent=q>1?`For ${q} items: ${gbp(r.mat*q)}`:"";
+  const lj=$("tLabJob");if(lj){const tm=r.mins*q;lj.textContent=q>1?`For ${q} items: ${Math.floor(tm/60)}h ${String(Math.round(tm%60)).padStart(2,"0")}m · ${gbp(r.labour*q)}`:""}
+  if(!isFinite(s.suggested)){$("tPrice").textContent="—";$("tNote").textContent="Margin plus fees must be under 100%. Lower the margin.";$("tBd").innerHTML="";$("tBar").innerHTML="";$("tLegend").innerHTML="";return}
+  $("tPrice").textContent=gbp0(s.suggested);
+  $("tNote").textContent="suggested, per item"+(n(c.vat)?" inc. VAT":"")+(r.hasAgreed?` · agreed price is ${gbp0(r.price)}`:"")+(q>1?` · ${gbp0(s.suggested*q)} for ${q}`:"");
+  const parts=[["Leather",r.leather,"#b06a2c"],["Materials",r.mat,"#c9a27a"],["Your time",r.labour,"#4f7a60"],["Overheads",r.over,"#8a8077"],["Fees",r.fees,"#c25a2c"],["Profit",Math.max(r.profit,0),"#6fbf86"]];
+  const tot=parts.reduce((a,p)=>a+p[1],0)||1;
+  $("tBar").innerHTML=parts.map(p=>`<i style="width:${p[1]/tot*100}%;background:${p[2]}"></i>`).join("");
+  $("tLegend").innerHTML=parts.map(p=>`<span><b style="background:${p[2]}"></b>${p[0]}</span>`).join("");
+  const ok=r.marginReal>=r.target-.005;
+  $("tBd").innerHTML=`<div><span>Leather (inc. ${n(c.waste)}% waste)</span><span>${gbp(r.leather)}</span></div>
+    <div><span>Materials &amp; hardware</span><span>${gbp(r.mat)}</span></div>
+    <div><span>Labour · ${r.hrs.toFixed(2)}h</span><span>${gbp(r.labour)}</span></div>
+    <div><span>Overheads</span><span>${gbp(r.over)}</span></div>
+    <div class="strong"><span>Cost to make</span><span>${gbp(r.cost)}</span></div>
+    <div><span>Selling fees at ${r.hasAgreed?"agreed":"suggested"} price</span><span>${gbp(r.fees)}</span></div>
+    ${n(c.vat)?`<div><span>VAT to pay over</span><span>${gbp(r.vatAmt)}</span></div>`:""}
+    <div class="strong"><span>Profit <span class="mpill ${ok?"mok":"mlow"}">${(r.marginReal*100).toFixed(0)}%</span></span><span>${gbp(r.profit)}</span></div>
+    <div><span>You take home</span><span>${gbp(r.takeHome)}</span></div>
+    <div><span>Effective hourly</span><span>${r.hrs?gbp(r.takeHome/r.hrs):"—"}</span></div>
+    ${q>1?`<div class="strong"><span>Whole job · ${q} items</span><span>${gbp(r.price*q)}</span></div>
+    <div><span>Cost to make ${q}</span><span>${gbp(r.cost*q)}</span></div>
+    <div><span>Profit on ${q}</span><span>${gbp(r.profit*q)}</span></div>`:""}`;
+  $("useSug").hidden=r.hasAgreed&&Math.abs(r.price-s.suggested)<.005;
+}
+
+/* quote tab */
+function quoteText(o){
+  const t=totals(o),each=gbp0(t.price),Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
+  const nm=(o.customer.name||"").trim(),fill=x=>String(x||"").replace(/\{firstname\}/gi,nm.split(/\s+/)[0]||"there").replace(/\{name\}/gi,nm||"there").replace(/\{item\}/gi,o.item||"your piece").trim();
+  let s=`Quote ${qnum(o)} — LW Leatherworking\n\n`;
+  if(fill(Q.msgIntro))s+=fill(Q.msgIntro)+"\n\n";
+  s+=`For: ${o.customer.name||"—"}\nItem: ${o.item||"—"}${t.q>1?` × ${t.q}`:""}\n`;
+  const sp=[["Leather",o.spec.leather],["Colour",o.spec.colour],["Thread",o.spec.thread],["Hardware",o.spec.hardware],["Size",o.spec.size],["Personalisation",o.spec.personalisation]].filter(x=>x[1]);
+  if(sp.length)s+=sp.map(([k,v])=>`${k}: ${v}`).join("\n")+"\n";
+  s+=`\nPrice: ${each}${t.q>1?` each (${gbp(t.mainTotal)} total)`:""}`;
+  const ex=(o.extras||[]).filter(exOn);
+  if(ex.length){s+=`\n\nAlso included:`;
+    ex.forEach(x=>{const p=exCalc(o,x).price,xq=exQ(x),sp=specOf(x.spec);
+      s+=`\n\nItem: ${x.desc||"Extra item"}${xq>1?` × ${xq}`:""}\n`+(sp.length?sp.join("\n")+"\n":"")+`Price: ${gbp0(p)}${xq>1?` each (${gbp(p*xq)} total)`:""}`});
+    s+=`\n\nTotal: ${gbp(t.total)}`}
+  if(n(o.costing.postage))s+=`\nPostage: ${gbp(n(o.costing.postage))}`;
+  if(n(o.deposit)&&!o.balancePaid)s+=`\nDeposit received: ${gbp(n(o.deposit))}\nBalance due on collection: ${gbp(t.balance)}`;
+  if(o.due)s+=`\nReady by: ${fmtDate(o.due)}`;
+  [Q.msgOutro,Q.msgSignoff].map(fill).filter(Boolean).forEach(x=>s+=`\n\n${x}`);
+  return s;
+}
+function extrasCard(o){
+  const ex=o.extras||[];
+  const R=(x,i)=>{const rx=exCalc(o,x),s=compute(x.costing,"").suggested;
+    return `<div class="row ex-line"><input type="text" aria-label="Description" placeholder="e.g. Matching keyring" data-ex="desc" data-i="${i}" value="${esc(x.desc)}">
+    <input type="number" step="1" min="1" aria-label="Quantity" placeholder="Qty" data-ex="qty" data-i="${i}" value="${esc(x.qty)}">
+    <input type="number" step="any" min="0" aria-label="Agreed price each £" placeholder="${isFinite(s)?s.toFixed(2):"£ each"}" data-ex="price" data-i="${i}" value="${esc(x.price)}">
+    <button class="btn ghost small" data-act="costExtra" data-i="${i}" title="Work out what this item costs to make: leather, materials, labour">Costing${rx.cost>0?` · ${gbp0(rx.cost)}`:""}</button>
+    <button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></div>
+    <div class="fields ex-spec">${SPEC_FIELDS.map(([k,l])=>`<div><label for="exs-${i}-${k}">${l}</label><input type="text" id="exs-${i}-${k}" data-exs="${k}" data-i="${i}" value="${esc((x.spec||{})[k])}"></div>`).join("")}</div>`};
+  return `<section class="card stitch"><h2>Extra items <span class="tot" id="exTot">${extrasTot(o)}</span></h2>
+    <p class="hint">Anything else on this order with its own price, such as a matching keyring, gift box or repair. Each one has its own costing and shows as its own line on the quote. Leave the price blank to use the suggested price from its costing.</p>
+    ${ex.length?`<div class="row ex-line line-head" aria-hidden="true"><span>Description</span><span>Qty</span><span>Agreed £ each</span><span>Cost to make</span><span></span></div>`:""}
+    <div class="lines">${ex.map((x,i)=>`<div class="ex-item">${R(x,i)}</div>`).join("")}</div>
+    <button class="add" data-act="addExtra">+ Add item</button></section>`;
+}
+function extrasTot(o){const t=totals(o);return t.exTotal?`${gbp(t.exTotal)} · order total ${isFinite(t.total)?gbp(t.total):"—"}`:""}
+function renderQuote(o){
+  const Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
+  return `<div class="two"><div class="stack">
+  <section class="card stitch"><h2>Quote PDF <span class="tot">${qnum(o)}</span></h2>
+    <p class="hint">A branded A4 quote built from this order: items, spec, price, postage, deposit and balance. When the Message version below has been edited, the item name and the detail lines under it (Leather, Colour and so on) are taken from there.</p>
+    <div class="fields">
+      <div><label for="f-quoteValidDays">Valid for (days)</label><input type="number" min="1" step="1" id="f-quoteValidDays" data-f="quoteValidDays" value="${esc(o.quoteValidDays??"")}" placeholder="${esc(Q.validDays)}"></div>
+      <div><label>Last saved</label><div class="calc" id="quoteIssued">${o.quoteIssued?fmtDate(o.quoteIssued):"Not yet"}</div></div>
+    </div>
+    <div style="margin-top:10px"><label for="f-quoteNote">Notes on the quote</label>
+      <textarea id="f-quoteNote" data-f="quoteNote" placeholder="Optional, e.g. 50% deposit to start, collection from the next market, gift wrapped">${esc(o.quoteNote||"")}</textarea></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button class="btn" data-act="pdfSave">Save PDF</button>
+      ${["enquiry","new"].includes(o.status)?`<button class="btn ghost" data-act="markQuoted">Mark as sent</button>`:""}
+      ${["enquiry","quoted"].includes(o.status)?`<button class="btn ghost" data-act="convertOpen">Turn into order</button><button class="btn ghost" data-act="quoteDeclined">Didn't go ahead</button>`:""}</div>
+    ${convOpen===o.id&&["enquiry","quoted"].includes(o.status)?convertPanel(o):""}
+  </section>
+  <section class="card"><h2>Message version</h2><p class="hint">Plain text for a message or email. Change any of the wording here; your edits are saved with this order. The standard opening and closing wording is set in Settings, under Quote message.</p>
+    <textarea class="quote" id="quoteText" data-f="quoteMsg" style="min-height:260px">${esc(o.quoteMsg||quoteText(o))}</textarea>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" data-act="copyQuote">Copy text</button>
+    <button class="btn ghost" data-act="rebuildQuote">Rebuild from order</button></div></section></div>
+  <div class="stack">${o.shopify?onlineCard(o):shopifyPushCard(o)}<section class="card"><h2>Contact</h2><div class="money-list">
+      <div><span>Phone</span><span>${esc(o.customer.phone)||"—"}</span></div><div><span>Email</span><span style="overflow-wrap:anywhere">${esc(o.customer.email)||"—"}</span></div>
+      <div><span>Found via</span><span>${esc(o.customer.source)}</span></div></div></section>
+    <section class="card"><h2>Quote layout</h2><p class="hint" style="margin:0">Your tagline, contact details and the "About your piece" wording are set in Settings, under Quote PDF.</p></section></div></div>`;
+}
+
+/* ---------- Quote PDF (built in-app, no internet needed) ---------- */
+const LOGO={w:545,h:600,b64:document.getElementById("splashLogo").src.split(",")[1]};
+const PDF=(()=>{
+  const HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
+  const HBW=[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
+  const WIN={"€":128,"‚":130,"„":132,"…":133,"‘":145,"’":146,"“":147,"”":148,"•":149,"–":150,"—":151,"™":153};
+  const enc=s=>Array.from(String(s??"")).map(ch=>{const c=ch.codePointAt(0);
+    if(WIN[ch])return String.fromCharCode(WIN[ch]);if(c===10||c===13||c===9)return " ";
+    if(c<32)return "";if(c<128||(c>=160&&c<256))return ch;return "?"}).join("");
+  const esc=s=>s.replace(/\\/g,"\\\\").replace(/\(/g,"\\(").replace(/\)/g,"\\)");
+  const width=(s,size,bold)=>{let w=0;for(const ch of enc(s)){const c=ch.charCodeAt(0);
+    w+=(c>=32&&c<=126)?(bold?HBW:HW)[c-32]:(c===163?556:c===215?584:556)}return w/1000*size};
+  function wrap(s,size,bold,maxW){
+    const out=[];String(s??"").split(/\r?\n/).forEach(par=>{
+      if(!par.trim()){out.push("");return}
+      let line="";for(const word of par.split(/\s+/).filter(Boolean)){
+        const t=line?line+" "+word:word;
+        if(width(t,size,bold)<=maxW){line=t;continue}
+        if(line)out.push(line);
+        let w=word;while(width(w,size,bold)>maxW){let k=w.length;while(k>1&&width(w.slice(0,k),size,bold)>maxW)k--;out.push(w.slice(0,k));w=w.slice(k)}
+        line=w}
+      if(line)out.push(line)});
+    return out;
+  }
+  const rgb=c=>c.map(v=>(+v).toFixed(3)).join(" ");
+  class Doc{
+    constructor(){this.W=595.28;this.H=841.89;this.pages=[];this.add()}
+    add(){this.c=[];this.pages.push(this.c)}
+    text(x,y,s,o={}){const size=o.size||10,font=o.font||"F1",bold=font!=="F1";
+      if(o.align==="right")x-=width(s,size,bold);if(o.align==="center")x-=width(s,size,bold)/2;
+      this.c.push(`BT /${font} ${size} Tf ${rgb(o.color||[0,0,0])} rg ${x.toFixed(2)} ${(this.H-y).toFixed(2)} Td (${esc(enc(s))}) Tj ET`)}
+    image(x,y,w,h){this.useLogo=true;this.c.push(`q ${w.toFixed(2)} 0 0 ${h.toFixed(2)} ${x.toFixed(2)} ${(this.H-y-h).toFixed(2)} cm /Im1 Do Q`)}
+    rect(x,y,w,h,fill){this.c.push(`${rgb(fill)} rg ${x.toFixed(2)} ${(this.H-y-h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`)}
+    stroke(x,y,w,h,color,lw=1,dash){this.c.push(`${rgb(color)} RG ${lw} w ${dash?`[${dash}] 0 d`:"[] 0 d"} ${x.toFixed(2)} ${(this.H-y-h).toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`)}
+    line(x1,y1,x2,y2,color,lw=.6,dash){this.c.push(`${rgb(color)} RG ${lw} w ${dash?`[${dash}] 0 d`:"[] 0 d"} ${x1.toFixed(2)} ${(this.H-y1).toFixed(2)} m ${x2.toFixed(2)} ${(this.H-y2).toFixed(2)} l S`)}
+    bytes(){
+      const objs=[];const add=s=>{objs.push(s);return objs.length};
+      add("<< /Type /Catalog /Pages 2 0 R >>");add("PAGES");
+      const fonts=["Helvetica","Helvetica-Bold","Times-Bold"].map(f=>add(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`));
+      let img=0;if(this.useLogo){const bin=atob(LOGO.b64);
+        img=add(`<< /Type /XObject /Subtype /Image /Width ${LOGO.w} /Height ${LOGO.h} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${bin.length} >>\nstream\n${bin}\nendstream`)}
+      const kids=[];
+      this.pages.forEach(c=>{const body=c.join("\n");
+        const ci=add(`<< /Length ${body.length} >>\nstream\n${body}\nendstream`);
+        kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${this.W} ${this.H}] /Resources << /Font << /F1 ${fonts[0]} 0 R /F2 ${fonts[1]} 0 R /F3 ${fonts[2]} 0 R >>${img?` /XObject << /Im1 ${img} 0 R >>`:""} >> /Contents ${ci} 0 R >>`))});
+      objs[1]=`<< /Type /Pages /Kids [${kids.map(k=>k+" 0 R").join(" ")}] /Count ${kids.length} >>`;
+      let out="%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";const offs=[];
+      objs.forEach((o,i)=>{offs.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`});
+      const x=out.length;
+      out+=`xref\n0 ${objs.length+1}\n0000000000 65535 f \n`+offs.map(o=>String(o).padStart(10,"0")+" 00000 n \n").join("");
+      out+=`trailer\n<< /Size ${objs.length+1} /Root 1 0 R /Info << /Producer (LW Orders) >> >>\nstartxref\n${x}\n%%EOF`;
+      const b=new Uint8Array(out.length);for(let i=0;i<out.length;i++)b[i]=out.charCodeAt(i)&255;return b;
+    }
+  }
+  return {Doc,wrap,width};
+})();
+
+const DEFAULT_QUOTE={tagline:"Handmade full-grain leather goods · Norfolk",website:"lwleatherworking.com",phone:"07817174336",email:"lwleatherworking@gmail.com",
+  msgIntro:"",msgOutro:"Full-grain vegetable-tanned leather, cut and hand saddle-stitched in my Norfolk workshop.",
+  msgSignoff:"Thanks,\nLuke\nlwleatherworking@gmail.com · 07817174336",
+  validDays:30,terms:"Every piece is cut from full-grain vegetable-tanned leather and hand saddle-stitched in my Norfolk workshop. Because each one is made by hand, small variations in grain and colour are part of its character."};
+
+// If the message version has been edited, its "Item:" line and the detail lines under it (up to the first blank line) are used on the PDF
+// Every "Item:" block in an edited message: the first is the main item, the rest are the extra items in order
+function msgItems(o){
+  if(!o.quoteMsg||!o.quoteMsg.trim())return [];
+  const L=o.quoteMsg.split(/\r?\n/),out=[];
+  L.forEach((l,i)=>{if(!/^\s*item\s*:/i.test(l))return;
+    const title=l.replace(/^\s*item\s*:\s*/i,"").replace(/\s*[×x]\s*\d+\s*$/,"").trim();
+    const sub=[];for(let k=i+1;k<L.length&&L[k].trim()&&!/^\s*(price|item)\s*:/i.test(L[k]);k++)sub.push(L[k].trim());
+    out.push({title,sub})});
+  return out;
+}
+function quoteLines(o){
+  const t=totals(o),sp=o.spec,lines=[],mis=msgItems(o),mi=mis[0];
+  const specLines=mi?mi.sub:[["Leather",sp.leather],["Colour",sp.colour],["Thread",sp.thread],["Hardware",sp.hardware],["Size",sp.size],["Personalisation",sp.personalisation]].filter(x=>x[1]).map(([k,v])=>`${k}: ${v}`);
+  if(o.shopify&&o.shopify.items&&o.shopify.items.length){
+    o.shopify.items.forEach((li,i)=>lines.push({title:li.title,sub:[li.variant,...(i===0?specLines:[])].filter(Boolean),qty:li.qty,unit:li.price}));
+  } else lines.push({title:(mi&&mi.title)||o.item||"Handmade leather item",sub:specLines,qty:t.q,unit:t.price});
+  (o.extras||[]).filter(exOn).forEach((x,i)=>{const p=exCalc(o,x).price,m=mis[i+1];
+    lines.push({title:(m&&m.title)||x.desc||"Extra item",sub:m?m.sub:specOf(x.spec),qty:exQ(x),unit:isFinite(p)?p:0})});
+  return lines;
+}
+function buildQuotePdf(o){
+  const Q={...DEFAULT_QUOTE,...(db.settings.quote||{})},t=totals(o);
+  const TAN=[.784,.251,.102],INK=[.071,.071,.071],MUTED=[.373,.373,.373],LINE=[.878,.878,.878],SOFT=[.953,.953,.953],SLATE=[.141,.157,.2];
+  const d=new PDF.Doc(),L=48,R=d.W-48;let y=0;
+  const issued=today(),valid=addDaysFrom(issued,n(o.quoteValidDays||Q.validDays));
+  const header=(first)=>{
+    d.rect(0,0,d.W,6,INK);
+    const lh=first?82:46,lw=lh*LOGO.w/LOGO.h;d.image(L,18,lw,lh);
+    d.text(L+lw+14,18+lh/2-2,"LW Leatherworking",{font:"F3",size:first?19:15,color:INK});
+    d.text(L+lw+14,18+lh/2+13,Q.tagline,{size:9,color:MUTED});
+    d.text(R,55,first?"Quote":"Quote (continued)",{font:"F3",size:first?24:12,color:INK,align:"right"});
+    d.text(R,70,qnum(o),{font:"F2",size:9,color:INK,align:"right"});
+    y=first?116:82;
+  };
+  const ensure=h=>{if(y+h>d.H-90){footer();d.add();header(false);}};
+  const footer=()=>{
+    d.line(L,d.H-58,R,d.H-58,LINE);
+    d.text(L,d.H-42,[Q.phone,Q.email,Q.website].filter(Boolean).join("   ·   "),{size:8.5,color:MUTED});
+    d.text(R,d.H-42,`Page ${d.pages.length}`,{size:8.5,color:MUTED,align:"right"});
+  };
+  header(true);
+
+  // Details strip
+  d.rect(L,y,R-L,74,SOFT);
+  const col2=L+(R-L)*0.55;
+  d.text(L+14,y+18,"PREPARED FOR",{font:"F2",size:7.5,color:MUTED});
+  let cy=y+33;
+  const cust=[o.customer.name||"Customer",...PDF.wrap(o.customer.address,9,false,col2-L-30).slice(0,2),[o.customer.email,o.customer.phone].filter(Boolean).join("  ·  ")].filter(Boolean);
+  cust.slice(0,4).forEach((s,i)=>{d.text(L+14,cy,s,{font:i===0?"F2":"F1",size:i===0?10.5:9,color:INK});cy+=12});
+  const meta=[["Quote date",fmtDate(issued)],["Valid until",fmtDate(valid)],["Ready by",o.due?fmtDate(o.due):"To be agreed"],["Order ref",o.num]];
+  meta.forEach(([k,v],i)=>{const yy=y+18+i*14;d.text(col2,yy,k,{size:8.5,color:MUTED});d.text(R-14,yy,v,{font:"F2",size:8.5,color:INK,align:"right"})});
+  y+=96;
+
+  // Items table
+  const cQty=R-170,cUnit=R-95,descW=cQty-L-20;
+  const th=()=>{d.text(L,y,"DESCRIPTION",{font:"F2",size:7.5,color:MUTED});d.text(cQty,y,"QTY",{font:"F2",size:7.5,color:MUTED,align:"right"});
+    d.text(cUnit,y,"PRICE",{font:"F2",size:7.5,color:MUTED,align:"right"});d.text(R,y,"AMOUNT",{font:"F2",size:7.5,color:MUTED,align:"right"});
+    y+=8;d.line(L,y,R,y,INK,.8);y+=16};
+  th();
+  let sub=0;
+  quoteLines(o).forEach(li=>{
+    const tl=PDF.wrap(li.title,10.5,true,descW),sl=li.sub.flatMap(s=>PDF.wrap(s,9,false,descW));
+    const h=tl.length*13+sl.length*11.5+14;ensure(h);
+    const amount=n(li.unit)*n(li.qty);sub+=amount;
+    d.text(cQty,y,String(li.qty),{size:10,color:INK,align:"right"});
+    d.text(cUnit,y,gbp(n(li.unit)),{size:10,color:INK,align:"right"});
+    d.text(R,y,gbp(amount),{font:"F2",size:10,color:INK,align:"right"});
+    tl.forEach(s=>{d.text(L,y,s,{font:"F2",size:10.5,color:INK});y+=13});
+    sl.forEach(s=>{d.text(L,y-1,s,{size:9,color:MUTED});y+=11.5});
+    y+=4;d.line(L,y-6,R,y-6,LINE,.5,"1.5 2");y+=10;
+  });
+
+  // Totals
+  const post=n(o.costing.postage),total=sub+post,dep=o.balancePaid?total:n(o.deposit),bal=Math.max(0,total-dep);
+  const vat=n(o.costing.vat);
+  const rows=[["Subtotal",gbp(sub)],...(post?[["Postage",gbp(post)]]:[])];
+  ensure(130);
+  const tx=R-200;
+  rows.forEach(([k,v])=>{d.text(tx,y,k,{size:9.5,color:MUTED});d.text(R,y,v,{size:9.5,color:INK,align:"right"});y+=16});
+  d.rect(tx-10,y-4,R-tx+10,30,SLATE);
+  d.text(tx,y+15,"Total",{font:"F2",size:11,color:[1,1,1]});d.text(R-8,y+15,gbp(total),{font:"F2",size:13,color:[1,1,1],align:"right"});
+  y+=40;
+  if(vat){d.text(R,y,`Includes VAT at ${vat}%`,{size:8.5,color:MUTED,align:"right"});y+=14}
+  if(dep>0){
+    d.text(tx,y,o.balancePaid?"Paid":"Deposit received",{size:9.5,color:MUTED});d.text(R,y,"- "+gbp(dep),{size:9.5,color:INK,align:"right"});y+=16;
+    d.text(tx,y,"Balance due",{font:"F2",size:10.5,color:INK});d.text(R,y,gbp(bal),{font:"F2",size:10.5,color:INK,align:"right"});y+=16;
+  }
+  y+=14;
+
+  // Notes and terms
+  const block=(title,text)=>{if(!String(text||"").trim())return;const ls=PDF.wrap(text,9.5,false,R-L);
+    ensure(24+Math.min(ls.length,6)*13);d.text(L,y,title,{font:"F2",size:7.5,color:TAN});y+=15;
+    ls.forEach(s=>{ensure(13);d.text(L,y,s,{size:9.5,color:INK});y+=13});y+=12};
+  block("NOTES",o.quoteNote);
+  block("ABOUT YOUR PIECE",Q.terms);
+  ensure(40);
+  d.text(L,y+6,"Thank you,",{size:10,color:INK});
+  d.text(L,y+22,"Luke",{font:"F3",size:14,color:INK});
+  footer();
+  return d.bytes();
+}
+const qnum=o=>"Q-"+String(o.num).replace(/^#/,"");
+function quoteFileName(o){return `Quote ${String(o.num).replace(/^#/,"")}${o.customer.name?" - "+o.customer.name:""}.pdf`.replace(/[\\/:*?"<>|]+/g,"").slice(0,120)}
+async function saveFile(filename,data,okMsg){
+  const dl=await claude.use("downloads");
+  if(!dl){toast("Saving files isn't available here.");return false}
+  try{await dl.save({filename,data});toast(okMsg);return true}
+  catch(e){const c=e&&e.code;
+    if(c==="declined")return false;
+    toast(c==="rate_limited"?"A save is already waiting for your OK.":"Couldn't save the file"+(e&&e.message?": "+e.message:"."));return false}
+}
+async function pdfAction(o){
+  let bytes;try{bytes=buildQuotePdf(o)}catch(e){console.error(e);toast("Couldn't build the PDF: "+e.message);return}
+  const ok=await saveFile(quoteFileName(o),new Blob([bytes],{type:"application/pdf"}),["enquiry","new"].includes(o.status)?"Quote saved. Mark it as sent once it's gone out.":"Quote saved");
+  if(!ok)return;
+  o.quoteIssued=today();o.quoteValidUntil=addDaysFrom(o.quoteIssued,n(o.quoteValidDays||({...DEFAULT_QUOTE,...(db.settings.quote||{})}).validDays));
+  addLog(o,"Quote PDF saved");save();
+  const el=document.getElementById("quoteIssued");if(el)el.textContent=fmtDate(o.quoteIssued);
+}
+
+/* ---------- Quotes page ---------- */
+const QSTATE={draft:"Draft",sent:"Sent",accepted:"Accepted",expired:"Expired",declined:"Declined"};
+function quoteValidUntil(o){
+  if(o.quoteValidUntil)return o.quoteValidUntil;
+  if(!o.quoteIssued)return "";
+  return addDaysFrom(o.quoteIssued,n(o.quoteValidDays||({...DEFAULT_QUOTE,...(db.settings.quote||{})}).validDays));
+}
+// Which orders count as quotes: anything still at the enquiry/quoted stage, plus any order a quote PDF was saved for
+function isQuote(o){return !o.example?(["enquiry","quoted"].includes(o.status)||!!o.quoteIssued):(["enquiry","quoted"].includes(o.status))}
+function quoteState(o){
+  if(!isQuote(o))return null;
+  if(o.status==="cancelled")return "declined";
+  if(!["enquiry","quoted","new"].includes(o.status))return "accepted";
+  if(!o.quoteIssued&&o.status!=="quoted")return "draft";
+  const v=quoteValidUntil(o);
+  if(v&&v<today())return "expired";
+  return "sent";
+}
+function renderQuotes(){
+  const all=db.orders.filter(isQuote).map(o=>({o,st:quoteState(o),t:totals(o)}));
+  const open=all.filter(x=>x.st==="draft"||x.st==="sent");
+  const val=open.reduce((a,x)=>a+(isFinite(x.t.total)?x.t.total:0),0);
+  const soon=all.filter(x=>x.st==="sent"&&(()=>{const d=daysUntil(quoteValidUntil(x.o));return d!=null&&d>=0&&d<=7})()).length;
+  const decided=all.filter(x=>x.st==="accepted"||x.st==="declined"||x.st==="expired");
+  const won=decided.filter(x=>x.st==="accepted").length;
+  const f=view.qf||"open";
+  const shown=all.filter(x=>f==="all"?true:f==="open"?(x.st==="draft"||x.st==="sent"):x.st===f)
+    .sort((a,b)=>(b.o.quoteIssued||b.o.created||"").localeCompare(a.o.quoteIssued||a.o.created||""));
+  const chip=(k,l,c)=>`<button class="chip" data-act="qfilter" data-f="${k}" aria-pressed="${f===k}">${l} · ${c}</button>`;
+  const cnt=k=>all.filter(x=>x.st===k).length;
+  return `<div class="pagehead"><h1>Quotes</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
+  <div class="summary">
+    <div><b>${open.length}</b><span>Open quotes</span></div>
+    <div><b>${gbp0(val)}</b><span>Value of open quotes</span></div>
+    <div class="${soon?"alert":""}"><b>${soon}</b><span>Expiring in 7 days</span></div>
+    <div><b>${decided.length?Math.round(won/decided.length*100)+"%":"—"}</b><span>Accepted</span></div>
+  </div>
+  <div class="chips" role="group" aria-label="Filter quotes">
+    ${chip("open","Open",open.length)}${chip("draft","Draft",cnt("draft"))}${chip("sent","Sent",cnt("sent"))}${chip("accepted","Accepted",cnt("accepted"))}${chip("expired","Expired",cnt("expired"))}${chip("declined","Declined",cnt("declined"))}${chip("all","All",all.length)}
+  </div>
+  ${shown.length?`<div class="tablewrap"><table>
+    <thead><tr><th>Quote</th><th>Customer</th><th class="tbl-hide">Item</th><th class="tbl-hide">Sent</th><th>Valid until</th><th>Status</th><th class="r tbl-hide">Total</th></tr></thead>
+    <tbody>${shown.map(({o,st,t})=>{const v=quoteValidUntil(o),d=daysUntil(v);
+      return `<tr data-act="open" data-id="${o.id}" data-tab="quote" data-from="quotes" tabindex="0">
+      <td style="white-space:nowrap">${qnum(o)}${o.example?'<span class="tag-ex">example</span>':""}</td>
+      <td>${esc(o.customer.name)||"—"}${o.customer.phone||o.customer.email?`<span class="sub">${esc(o.customer.phone||o.customer.email)}</span>`:""}</td>
+      <td class="tbl-hide">${esc(o.item)||"<em class='muted'>Not filled in yet</em>"}${o.qty>1?` × ${o.qty}`:""}</td>
+      <td class="tbl-hide" style="white-space:nowrap">${o.quoteIssued?fmtShort(o.quoteIssued):"Not sent"}</td>
+      <td style="white-space:nowrap">${v?fmtShort(v):"—"}${st==="sent"&&d!=null&&d<=7?`<span class="sub">${d===0?"today":d+" day"+(d===1?"":"s")+" left"}</span>`:""}</td>
+      <td><span class="qstate q-${st}">${QSTATE[st]}</span></td>
+      <td class="r tbl-hide">${isFinite(t.total)?gbp(t.total):"—"}</td></tr>`}).join("")}</tbody></table></div>`
+  :`<div class="empty"><b>${all.length?"No quotes here":"No quotes yet"}</b>${all.length?"Pick another filter.":"Start one with <strong>+ New quote</strong> when someone asks for a price."}</div>`}
+  <p class="hint" style="margin-top:12px">A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.</p>`;
+}
+
+/* ---------- Shopify / Etsy sync ---------- */
+const SRC={etsy:{label:"Etsy",cust:"Etsy",ch:"etsy"},web:{label:"Website",cust:"Shopify / website",ch:"shopify"},
+  pos:{label:"Market POS",cust:"Farmers market",ch:"market"},draft:{label:"Draft order",cust:"Phone or message",ch:"cash"},other:{label:"Shopify",cust:"Other",ch:"shopify"}};
+const arr=x=>Array.isArray(x)?x:(x?[x]:[]);
+const amt=m=>n(m&&m.shopMoney&&m.shopMoney.amount);
+const addDaysFrom=(d,k)=>{const t=new Date(d+"T12:00");t.setDate(t.getDate()+k);return t.toISOString().slice(0,10)};
+function srcOf(so){const app=(so.app&&so.app.name)||"";
+  if(arr(so.tags).includes("etsy-sync")||/etsy/i.test(app))return "etsy";
+  return {web:"web",pos:"pos",shopify_draft_order:"draft"}[so.sourceName]||"other";}
+const isPaid=f=>["PAID","PARTIALLY_REFUNDED"].includes(f);
+const isFulfilled=so=>so.displayFulfillmentStatus==="FULFILLED";
+const niceStatus=s=>s?s.charAt(0)+s.slice(1).toLowerCase().replace(/_/g," "):"—";
+function fromShopify(so,src){
+  const o=newOrder(),items=arr(so.lineItems&&so.lineItems.nodes),c=so.customer||{},a=so.shippingAddress||{};
+  o.id="shop-"+String(so.id).split("/").pop();o.num=so.name||o.num;
+  const vt=li=>li.variantTitle&&li.variantTitle!=="Default Title"?` (${li.variantTitle})`:"";
+  o.item=items.map(li=>`${li.title}${vt(li)}${li.quantity>1?` × ${li.quantity}`:""}`).join(" + ")||"Online order";
+  o.created=so.createdAt.slice(0,10);o.due=addDaysFrom(o.created,n(db.sync.leadDays));
+  o.price=amt(so.subtotalPriceSet).toFixed(2);o.balancePaid=isPaid(so.displayFinancialStatus);
+  Object.assign(o.customer,{name:(c.displayName||a.name||"").trim(),email:c.defaultEmailAddress?.emailAddress||c.email||"",phone:c.defaultPhoneNumber?.phoneNumber||c.phone||"",source:SRC[src].cust,
+    address:[a.address1,a.address2,a.city,a.zip,a.country&&a.country!=="United Kingdom"?a.country:""].filter(Boolean).map(x=>String(x).trim()).join(", ")});
+  const ch=CHANNELS[SRC[src].ch];Object.assign(o.costing,{channel:SRC[src].ch,feePct:ch.pct,feeFix:ch.fix,postage:amt(so.totalShippingPriceSet),
+    leather:[["Main piece",0,0,1,o.costing.leather[0][4]]],lab:o.costing.lab.map(r=>[r[0],0])});
+  const notes=[];
+  arr(so.customAttributes).forEach(x=>notes.push(`${x.key}: ${x.value}`));
+  items.forEach(li=>arr(li.customAttributes).forEach(x=>notes.push(`${li.title} - ${x.key}: ${x.value}`)));
+  if(so.note)notes.push(so.note);
+  o.notes=notes.join("\n");
+  const pers=[...arr(so.customAttributes),...items.flatMap(li=>arr(li.customAttributes))].filter(x=>/personal|engrav|initial|name|text/i.test(x.key));
+  if(pers.length)o.spec.personalisation=pers.map(x=>x.value).join("; ");
+  const rec=(so.note||"").match(/receipt\s*#?\s*(\d+)/i);
+  o.shopify={id:so.id,name:so.name,src,receipt:rec?rec[1]:"",financial:so.displayFinancialStatus,fulfillment:so.displayFulfillmentStatus,
+    fulfilledSeen:isFulfilled(so),cancelledSeen:!!so.cancelledAt,total:amt(so.totalPriceSet),
+    items:items.map(li=>({title:li.title,variant:vt(li).replace(/^ \(|\)$/g,""),sku:li.sku||"",qty:li.quantity,price:amt(li.originalUnitPriceSet)}))};
+  if(so.cancelledAt){o.status="cancelled";o.completed=so.cancelledAt.slice(0,10)}
+  else if(isFulfilled(so)){o.status="completed";o.completed=((arr(so.fulfillments)[0]||{}).createdAt||so.updatedAt).slice(0,10)}
+  else o.status="new";
+  o.log=[{t:new Date().toISOString(),text:`Imported from ${SRC[src].label} (Shopify ${so.name}${o.shopify.receipt?`, Etsy receipt ${o.shopify.receipt}`:""})`}];
+  return o;
+}
+function updateFromShopify(o,so){
+  const sh=o.shopify;let ch=false;
+  if(sh.financial!==so.displayFinancialStatus){sh.financial=so.displayFinancialStatus;ch=true;
+    if(isPaid(sh.financial)&&!o.balancePaid){o.balancePaid=true;addLog(o,"Payment received in Shopify")}
+    if(/REFUNDED/.test(sh.financial))addLog(o,niceStatus(sh.financial)+" in Shopify");}
+  if(sh.fulfillment!==so.displayFulfillmentStatus){sh.fulfillment=so.displayFulfillmentStatus;ch=true}
+  if(so.cancelledAt&&!sh.cancelledSeen){sh.cancelledSeen=true;ch=true;addLog(o,"Cancelled in Shopify");
+    if(isActive(o)){o.status="cancelled";o.completed=so.cancelledAt.slice(0,10);syncNotes.push(`${o.num} cancelled in Shopify`)}}
+  if(isFulfilled(so)&&!sh.fulfilledSeen){sh.fulfilledSeen=true;ch=true;
+    if(isActive(o)){o.status="completed";o.completed=((arr(so.fulfillments)[0]||{}).createdAt||so.updatedAt).slice(0,10);addLog(o,"Marked dispatched in Shopify. Moved to history");syncNotes.push(`${o.num} dispatched`)}}
+  return ch;
+}
+let syncNotes=[];
+function relabelShopify(){let n=0;db.orders.forEach(o=>{if(o.shopify&&o.shopify.name&&o.num!==o.shopify.name){o.num=o.shopify.name;n++}});return n}
+function applyShopify(S){
+  if(!S||!Array.isArray(S.orders))return;
+  if(relabelShopify())save();
+  const sy=db.sync;syncNotes=[];
+  sy.last={at:S.syncedAt,ok:S.ok,error:S.error,shop:S.shop,customerBlocked:!!S.customerBlocked,count:S.orders.length};
+  const orders=[...S.orders].filter(x=>x&&x.id&&x.createdAt).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
+  sy.maxShopify=Math.max(sy.maxShopify||0,...orders.map(x=>numOf(x.name)));
+  const shopNames=new Set(orders.map(x=>x.name));
+  let clash=false;
+  db.orders.filter(o=>!o.shopify&&shopNames.has(o.num)).forEach(o=>{
+    const old=o.num;o.num=nextNum();clash=true;
+    addLog(o,`Shopify used ${old} for an online order, so this order is now ${o.num}`);
+    syncNotes.push(`Your order ${old} is now ${o.num}: Shopify used ${old}`)});
+  if(!sy.since)sy.since=addDays(-n(sy.initialDays||30));
+
+  let added=[],changed=false;
+  for(const so of orders){
+    const ex=db.orders.find(o=>o.shopify&&o.shopify.id===so.id);
+    if(ex){if(updateFromShopify(ex,so))changed=true;continue}
+    const src=srcOf(so);
+    const rc=((so.note||"").match(/receipt\s*#?\s*(\d+)/i)||[])[1];
+    const byRc=rc&&db.orders.find(o=>!o.shopify&&o.etsyReceipt===rc);
+    if(byRc){const old=byRc.num;byRc.shopify=fromShopify(so,src).shopify;byRc.num=so.name;addLog(byRc,`Linked to Shopify ${so.name}${old!==so.name?` (was ${old})`:""}`);changed=true;continue}
+    if(!sy.sources[src]||sy.dismissed.includes(so.id)||so.createdAt.slice(0,10)<sy.since)continue;
+    if(!sy.importHistory&&(isFulfilled(so)||so.cancelledAt))continue;
+    const o=fromShopify(so,src);db.orders.push(o);changed=true;if(isActive(o))added.push(o);
+  }
+  save();
+  if(added.length)syncNotes.unshift(added.length===1?`New ${SRC[added[0].shopify.src].label} order: ${added[0].item}`:`${added.length} new online orders`);
+  if(syncNotes.length)toast(syncNotes.join(" · "));
+  if(changed||clash||view.page==="settings")safeRender();
+}
+function safeRender(){const a=document.activeElement;
+  if(runDrag){renderNav();return}
+  if(a&&main.contains(a)&&a.matches("input,textarea,select")){renderNav();return}
+  const y=window.scrollY;render();window.scrollTo(0,y);}
+const SHOP_DOMAIN="1vw01b-1r.myshopify.com",SHOPIFY="Shopify";
+const ORDER_FIELDS=`id name createdAt updatedAt cancelledAt sourceName tags note
+  app { name } displayFinancialStatus displayFulfillmentStatus customAttributes { key value }
+  subtotalPriceSet { shopMoney { amount } } totalShippingPriceSet { shopMoney { amount } } totalPriceSet { shopMoney { amount } }
+  customer { displayName defaultEmailAddress { emailAddress } defaultPhoneNumber { phoneNumber } } shippingAddress { name address1 address2 city zip country }
+  fulfillments(first: 1) { createdAt }
+  lineItems(first: 30) { nodes { title variantTitle sku quantity customAttributes { key value } originalUnitPriceSet { shopMoney { amount } } } }`;
+const SY={busy:false,perm:null,code:null};
+const SYNC_MSG={
+  needs_reauth:"Shopify has stopped accepting this app's key. Check the connection page in Setup.",
+  server_not_connected:"Shopify isn't connected. Check the connection page in Setup.",
+  selection_required:"Shopify isn't connected. Check the connection page in Setup.",
+  not_in_manifest:"The app is missing a Shopify permission. Check the connection page in Setup.",
+  approval_required:"Shopify access needs your OK. Press Connect Shopify and allow it.",
+  blocked_by_policy:"Shopify is blocked here.",
+  server_unavailable:"Shopify didn't answer just now. It will try again shortly.",
+  tool_error:"Shopify returned an error."};
+async function shopifyPerm(){try{const pm=await claude.use("permissions");SY.perm=pm?await pm.state("mcp:"+SHOPIFY).catch(()=>"unavailable"):"unavailable"}catch(_){SY.perm="unavailable"}return SY.perm}
+async function syncShopify(manual){
+  if(SY.busy||!db)return;
+  const mcp=await claude.use("mcp");
+  if(!mcp){if(manual)toast("Shopify isn't reachable just now. Try again in a minute.");return}
+  const perm=await shopifyPerm();
+  // Only ask for permission when you press a button; automatic checks wait until you've allowed it
+  if(!manual&&perm!=="granted")return;
+  SY.busy=true;SY.code=null;renderNav();if(view.page==="setup")safeRender();
+  const started=new Date();
+  try{
+    const sinceMs=db.sync.lastPull?new Date(db.sync.lastPull).getTime()-864e5:Date.now()-n(db.sync.initialDays||30)*864e5;
+    const q="updated_at:>='"+new Date(sinceMs).toISOString().replace(/\.\d+Z$/,"Z")+"'";
+    const query=`query($first:Int,$after:String,$q:String){ orders(first:$first, after:$after, query:$q, sortKey:UPDATED_AT){ nodes{ ${ORDER_FIELDS} } pageInfo{ hasNextPage endCursor } } }`;
+    let after=null,all=[],pages=0;
+    do{
+      const input={query,first:50,variables:{q}};if(after)input.after=after;
+      const res=await mcp.callTool(SHOPIFY,"graphql_query",input,{cache:false});
+      let pl=res.payload;if(typeof pl==="string"){try{pl=JSON.parse(pl)}catch(_){throw {code:"tool_error",message:pl.slice(0,300)}}}
+      if(pl&&pl.errors&&!pl.data)throw {code:"tool_error",message:arr(pl.errors).map(e=>e.message||e).join("; ")};
+      const o=pl&&pl.data&&pl.data.orders;
+      if(!o)throw {code:"tool_error",message:"Shopify's answer didn't include any orders."};
+      all=all.concat(arr(o.nodes));after=o.pageInfo&&o.pageInfo.hasNextPage?o.pageInfo.endCursor:null;pages++;
+    }while(after&&pages<20);
+    db.sync.lastPull=started.toISOString();
+    await linkDrafts(mcp);
+    applyShopify({syncedAt:new Date().toISOString(),ok:true,error:null,shop:SHOP_DOMAIN,orders:all});
+    SY.perm="granted";
+    if(!STOCK||Date.now()-new Date(STOCK.at)>10*60000)loadStock(false);
+    if(manual)toast(all.length?`Synced: ${all.length} order${all.length===1?"":"s"} checked`:"Synced: nothing new");
+  }catch(e){
+    const code=e&&e.code||"upstream_error";SY.code=code;
+    const msg=SYNC_MSG[code]||(e&&e.message)||"Shopify sync didn't work.";
+    db.sync.last={...(db.sync.last||{}),at:new Date().toISOString(),ok:false,error:code==="tool_error"&&e.message?("Shopify: "+e.message):msg,shop:SHOP_DOMAIN};
+    save();
+    if(manual)toast(msg);
+    if(e&&e.retryable&&!manual){setTimeout(()=>syncShopify(false),Math.min(60000,(e.retryAfterMs||8000)+Math.random()*4000))}
+  }finally{SY.busy=false;renderNav();if(view.page==="setup")safeRender()}
+}
+function ago(iso){const m=Math.round((Date.now()-new Date(iso))/6e4);
+  if(m<1)return "just now";if(m<60)return `${m} min ago`;const h=Math.round(m/60);if(h<48)return `${h} hour${h===1?"":"s"} ago`;return fmtDate(iso.slice(0,10));}
+function syncCard(withStatus=true){
+  const sy=db.sync,L=sy.last;
+  const status=!L?`<div class="syncline"><span class="dot"></span><span><strong>Not connected yet.</strong> Press Connect Shopify on the Setup page.</span></div>`
+    :L.ok?`<div class="syncline"><span class="dot ok"></span><span>Connected · last synced <strong>${ago(L.at)}</strong> · checks when the app opens and every 15 minutes while it's open</span></div>`
+    :`<div class="syncline"><span class="dot bad"></span><span><strong>Last sync failed ${ago(L.at)}.</strong> ${esc(L.error||"")}</span></div>`;
+  const box=(k,l)=>`<label class="check" style="text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-${k}" data-sysrc="${k}" ${sy.sources[k]?"checked":""}> ${l}</label>`;
+  return `<section class="card"><h2>${withStatus?"Shopify &amp; Etsy sync":"What to bring in"}</h2>${withStatus?status:""}
+    ${L&&L.customerBlocked?`<p class="hint" style="margin:0 0 12px">Customer names and addresses aren't coming through yet. See "protected customer data" in the setup guide.</p>`:""}
+    <label style="margin-bottom:6px">Bring in orders from</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px">${box("etsy","Etsy")}${box("web","Website")}${box("pos","Market (Shopify POS)")}${box("draft","Draft orders")}</div>
+    <div class="fields" style="grid-template-columns:1fr 1fr">
+      <div><label for="sy-leadDays">Days to make (sets due date)</label><input type="number" min="0" step="1" id="sy-leadDays" data-sy="leadDays" value="${esc(sy.leadDays)}"></div>
+      <div><label for="sy-since">Ignore orders before</label><input type="date" id="sy-since" data-sy="since" value="${esc(sy.since||"")}"></div></div>
+    <label class="check" style="margin-top:12px;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-importHistory" data-sy="importHistory" ${sy.importHistory?"checked":""}> Put orders already dispatched straight into History</label>
+  </section>`;
+}
+
+/* ---------- Etsy orders that don't come through Shopify (custom orders with no SKU) ---------- */
+// Read an Etsy sale email or Shop Manager order page (pasted text) into order fields
+function parseEtsy(raw){
+  const text=String(raw||"").replace(/\r/g,"").replace(/ /g," ");
+  const L=text.split("\n").map(s=>s.replace(/\s+/g," ").trim()).filter(Boolean);
+  const num=s=>s==null?"":String(s).replace(/,/g,"");
+  const PC=/\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i;
+  const MONEY=/[£$€]\s?([\d,]+(?:\.\d{1,2})?)/;
+  // amount on a labelled line, or on the line after it
+  const amountFor=(re,not)=>{for(let i=0;i<L.length;i++){if(re.test(L[i])&&!(not&&not.test(L[i]))){
+      const after=L[i].replace(re,"");let m=after.match(MONEY);if(m)return num(m[1]);
+      if(L[i+1]){m=L[i+1].match(/^[£$€]\s?([\d,]+(?:\.\d{1,2})?)$/)||(/^[^a-z]*[£$€]/i.test(L[i+1])?L[i+1].match(MONEY):null);if(m)return num(m[1])}}}return ""};
+  const textFor=re=>{for(let i=0;i<L.length;i++){const m=L[i].match(re);if(m){const v=(m[1]||"").trim();if(v)return v;if(L[i+1])return L[i+1]}}return ""};
+  const f={receipt:"",name:"",address:"",email:"",item:"",qty:1,price:"",postage:"",personalisation:"",note:""};
+  let m=text.match(/(?:order|receipt)\s*(?:number|no\.?|#|id)?\s*(?:is)?\s*[:#]?\s*#?\s*(\d{8,12})\b/i)||text.match(/#\s?(\d{9,12})\b/)||text.match(/\b(\d{10})\b/);
+  if(m)f.receipt=m[1];
+  m=text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/g);if(m){const e=m.find(x=>!/etsy|lwleatherworking/i.test(x));if(e)f.email=e}
+  const q=text.match(/\b(?:quantity|qty)\b\s*:?\s*(\d+)/i);if(q)f.qty=Math.max(1,+q[1]);
+  // item title
+  f.item=textFor(/^(?:item|item name|listing|product)\s*:\s*(.*)$/i);
+  if(!f.item){const qi=L.findIndex(l=>/^(?:quantity|qty)\b/i.test(l));
+    if(qi>0){for(let j=qi-1;j>=Math.max(0,qi-3);j--){const l=L[j];if(!MONEY.test(l)&&!PC.test(l)&&!/^(transaction|sku|personali|variation|style|size|colour|color|united kingdom|uk|great britain|england|scotland|wales|northern ireland|ireland)\b/i.test(l)&&l.length>3){f.item=l;f._guess=true;break}}}}
+  f.personalisation=textFor(/^personali[sz]ation\s*:?\s*(.*)$/i);
+  f.note=textFor(/^(?:note from (?:the )?buyer|buyer'?s? note|message from (?:the )?buyer)\s*:?\s*(.*)$/i);
+  f.price=amountFor(/^(?:item price|price|unit price)\b\s*:?/i);
+  const itemTotal=amountFor(/^(?:item total|items total|item subtotal|subtotal)\b\s*:?/i);
+  f.postage=amountFor(/^(?:shipping|delivery|postage)(?:\s*(?:cost|price|total))?\b\s*:?/i,/address|\bto\b|method|service|by\b|date|upgrade/i);
+  if(!f.price&&itemTotal)f.price=(+itemTotal/f.qty).toFixed(2);
+  if(!f.price){const ot=amountFor(/^order total\b\s*:?/i);if(ot)f.price=(Math.max(0,+ot-(+f.postage||0))/f.qty).toFixed(2)}
+  if(f.price&&f.qty>1&&itemTotal&&Math.abs(+f.price*f.qty-+itemTotal)>0.01&&Math.abs(+f.price-+itemTotal)<0.01)f.price=(+itemTotal/f.qty).toFixed(2);
+  // address block: from the nearest "Ship to / Delivery to" heading above the postcode, down to the postcode
+  const HEAD=/^(?:ship(?:ping)?\s*to|ships to|shipping address|deliver(?:y)?\s*to|delivery address|deliver to|send to|address)\b\s*:?\s*/i;
+  const NOISE=/^(?:only you can see|private note|add (?:a )?(?:private )?note|copy|edit|view|change|show|hide|map|united kingdom|uk|great britain|gb)\b/i;
+  let block=[];const pcI=L.findIndex(l=>PC.test(l)&&!MONEY.test(l));
+  if(pcI>=0){let h=-1;for(let j=pcI-1;j>=Math.max(0,pcI-9);j--){if(HEAD.test(L[j])){h=j;break}}
+    const from=h>=0?h:Math.max(0,pcI-4);
+    for(let j=from;j<=pcI;j++){let l=L[j];if(j===h){l=l.replace(HEAD,"").trim();if(!l)continue}
+      if(NOISE.test(l)||MONEY.test(l)||(h<0&&/:/.test(l)))continue;block.push(l)}}
+  if(block.length){f.name=block[0];f.address=block.slice(1).join(", ")}
+  if(f._guess&&block.includes(f.item)){f.item="";f._guess=false}
+  const lk=text.match(/https?:\/\/(?:www\.)?etsy\.com\/(?:[a-z]{2}\/)?listing\/(\d+)(?:\/([a-z0-9-]+))?[^\s]*/i);
+  if(lk){f.listing=lk[0].split("?")[0];if((!f.item||f._guess)&&lk[2])f.item=lk[2].split("-").map(w=>w.charAt(0).toUpperCase()+w.slice(1)).join(" ");
+    if(f.receipt===lk[1])f.receipt=(text.replace(lk[0],"").match(/(?:order|receipt)\s*(?:number|no\.?|#|id)?\s*(?:is)?\s*[:#]?\s*#?\s*(\d{8,12})\b/i)||[])[1]||""}
+  return f;
+}
+
+let etsyImp=null;
+function etsyFields(){const f=etsyImp.f,v=k=>esc(f[k]==null?"":f[k]);
+  const dupe=f.receipt&&db.orders.find(o=>o.etsyReceipt===f.receipt||(o.shopify&&o.shopify.receipt===f.receipt));
+  return `<div class="fields">
+    <div><label for="ey-receipt">Etsy order number</label><input id="ey-receipt" data-ey="receipt" inputmode="numeric" value="${v("receipt")}"></div>
+    <div><label for="ey-name">Buyer name</label><input id="ey-name" data-ey="name" value="${v("name")}"></div>
+    <div class="span2"><label for="ey-address">Delivery address</label><input id="ey-address" data-ey="address" value="${v("address")}"></div>
+    <div><label for="ey-email">Email (optional)</label><input id="ey-email" data-ey="email" value="${v("email")}"></div>
+    <div><label for="ey-due">Due date</label><input type="date" id="ey-due" data-ey="due" value="${v("due")}"></div>
+    <div class="span2"><label for="ey-item">Item</label><input id="ey-item" data-ey="item" value="${v("item")}"></div>
+    <div><label for="ey-qty">Quantity</label><input type="number" min="1" id="ey-qty" data-ey="qty" value="${v("qty")}"></div>
+    <div><label for="ey-price">Price each £</label><input type="number" step=".01" min="0" id="ey-price" data-ey="price" value="${v("price")}"></div>
+    <div><label for="ey-postage">Postage charged £</label><input type="number" step=".01" min="0" id="ey-postage" data-ey="postage" value="${v("postage")}"></div>
+    <div><label for="ey-pers">Personalisation</label><input id="ey-pers" data-ey="personalisation" value="${v("personalisation")}"></div>
+    <div class="span2"><label for="ey-note">Note from buyer</label><textarea id="ey-note" data-ey="note" rows="2">${v("note")}</textarea></div></div>
+    ${dupe?`<p class="push-bad"><strong>Etsy order ${esc(f.receipt)} is already in the app as ${esc(dupe.num)}.</strong> Adding it again makes a duplicate.</p>`:""}
+    <label class="check plain push-tick"><input type="checkbox" id="ey-push" ${f.push!==false?"checked":""}> Then create it in Shopify as a paid order, ready to ship</label>`;
+}
+function etsyModalRender(){
+  let box=document.getElementById("etsyModal");
+  if(!etsyImp){if(box)box.remove();return}
+  if(!box){box=document.createElement("div");box.id="etsyModal";box.className="lb-wrap";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-labelledby","etsyTitle");document.body.appendChild(box)}
+  const step=etsyImp.step;
+  box.innerHTML=`<div class="lb-card push-card" style="width:min(640px,100%)">
+    <div class="lb-head"><h2 id="etsyTitle">Add an Etsy order</h2><button class="x" data-act="etsyCancel" aria-label="Close">×</button></div>
+    ${step==="paste"?`<p class="hint">For Etsy orders that don't come through Shopify, such as custom orders with no SKU. In Etsy, open the order (Shop Manager › Orders), select all the text on the page, copy it and paste it below. The sale email works too. You can also paste the listing link.</p>
+      <textarea id="ey-text" rows="9" placeholder="Paste the Etsy order or sale email here" style="width:100%">${esc(etsyImp.text||"")}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;justify-content:flex-end">
+        <button class="btn ghost" data-act="etsyManual">Fill in by hand</button><button class="btn" data-act="etsyParse">Read it</button></div>`
+    :`<p class="hint">${etsyImp.parsed?"Check what was picked up and fill any gaps.":"Fill in the order details."} It's added as paid, because Etsy has already taken the payment.</p>
+      ${etsyFields()}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;justify-content:flex-end">
+        <button class="btn ghost" data-act="etsyBack">Back</button><button class="btn" data-act="etsyAdd">Add order</button></div>`}
+  </div>`;
+  setTimeout(()=>(document.getElementById(step==="paste"?"ey-text":"ey-name"))?.focus(),20);
+}
+function etsyCollect(){if(!etsyImp||etsyImp.step!=="form")return;document.querySelectorAll("#etsyModal [data-ey]").forEach(el=>{etsyImp.f[el.dataset.ey]=el.value});
+  const p=document.getElementById("ey-push");if(p)etsyImp.f.push=p.checked}
+function etsyAdd(){
+  etsyCollect();const f=etsyImp.f;
+  if(!(f.item||"").trim()||!(n(f.price)>0)){toast("Add the item and its price first");return}
+  const dupe=f.receipt&&db.orders.find(o=>o.etsyReceipt===f.receipt||(o.shopify&&o.shopify.receipt===f.receipt));
+  if(dupe&&!etsyImp.dupeOk){etsyImp.dupeOk=true;toast(`Already in the app as ${dupe.num}. Press Add order again to add it anyway.`);return}
+  const o=newOrder(),ch=CHANNELS.etsy;
+  o.status="new";o.item=f.item.trim();o.qty=Math.max(1,Math.round(n(f.qty))||1);o.price=n(f.price).toFixed(2);o.balancePaid=true;
+  o.due=f.due||addDaysFrom(today(),n(db.sync.leadDays)||7);o.etsyReceipt=(f.receipt||"").trim();
+  Object.assign(o.customer,{name:(f.name||"").trim(),address:(f.address||"").trim(),email:(f.email||"").trim(),source:"Etsy"});
+  o.spec.personalisation=(f.personalisation||"").trim();
+  o.notes=[o.etsyReceipt?`Etsy custom order, receipt #${o.etsyReceipt}`:"Etsy custom order",f.listing?`Listing: ${f.listing}`:"",f.note?`Note from buyer: ${f.note}`:""].filter(Boolean).join("\n");
+  Object.assign(o.costing,{channel:"etsy",feePct:ch.pct,feeFix:ch.fix,postage:n(f.postage)});
+  o.log=[{t:new Date().toISOString(),text:`Added from Etsy${o.etsyReceipt?` (receipt ${o.etsyReceipt})`:""}`}];
+  db.orders.push(o);save();const push=f.push!==false;etsyImp=null;etsyModalRender();
+  go({page:"order",id:o.id,tab:"info",ci:-1});toast(`${o.num} added from Etsy`);
+  if(push){pushOpen=o.id;pushModalRender()}
+}
+/* ---------- Quote → order, and pushing an order to Shopify ---------- */
+let convOpen=null,pushOpen=null;const PUSH={busy:null};
+const shopReady=()=>!!(db.sync.last&&db.sync.last.ok)||SY.perm==="granted";
+function convertPanel(o){const t=totals(o);
+  return `<div class="convert">
+    <h3>Turn ${qnum(o)} into an order</h3>
+    <p class="hint">Check the money and due date, then it moves to your active orders${isFinite(t.total)?` at ${gbp(t.total)}${n(o.costing.postage)?` + ${gbp(n(o.costing.postage))} postage`:""}`:""}.</p>
+    <div class="fields">
+      <div><label for="cv-deposit">Deposit taken £</label><input type="number" step="any" min="0" id="cv-deposit" data-f="deposit" value="${esc(o.deposit)}"></div>
+      <div><label for="cv-due">Due date</label><input type="date" id="cv-due" data-f="due" value="${esc(o.due)}"></div></div>
+    <label class="check plain"><input type="checkbox" id="cv-paid" data-f="balancePaid" ${o.balancePaid?"checked":""}> Paid in full</label>
+    <label class="check plain"><input type="checkbox" id="convPush" ${shopReady()?"checked":""}> Also create this order in Shopify</label>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" data-act="convertQuote">Turn into order</button><button class="btn ghost" data-act="convertCancel">Cancel</button></div></div>`;
+}
+// What gets sent to Shopify: the quote's items (using the edited message wording if there is one), spec lines as item details, postage
+function shopifyLines(o){
+  const t=totals(o),mi=msgItems(o),lines=[];
+  const kv=arr=>arr.map(l=>{const i=l.indexOf(":");return i>0?{key:l.slice(0,i).trim(),value:l.slice(i+1).trim()}:{key:"Detail",value:l}}).filter(x=>x.value);
+  const main=mi[0];
+  if(o.item||main||n(o.price)>0)lines.push({title:(main&&main.title)||o.item||"Handmade leather item",qty:t.q,price:t.price,
+    attrs:kv(main?main.sub:specOf(o.spec))});
+  (o.extras||[]).filter(exOn).forEach((x,i)=>{const m=mi[i+1];
+    lines.push({title:(m&&m.title)||x.desc||"Extra item",qty:exQ(x),price:exCalc(o,x).price,attrs:kv(m?m.sub:specOf(x.spec))})});
+  return lines;
+}
+function shipOf(o){return o.ship!=null?!!o.ship:(n(o.costing.postage)>0||!!(o.customer.address||"").trim()||!!o.etsyReceipt||o.customer.source==="Etsy")}
+function payState(o){return o.balancePaid?"paid":n(o.deposit)>0?"deposit":"unpaid"}
+function shopifyPushCard(o){
+  const busy=PUSH.busy===o.id,dr=o.shopifyDraft,shopSlug="1vw01b-1r";
+  if(dr)return `<section class="card"><h2>Shopify <span class="tot">${esc(dr.name)}</span></h2>
+    <p class="hint">Draft order ${esc(dr.name)} is in Shopify. Open it, press Collect payment, then Payment due later (or Mark as paid). It links up here on the next sync and takes the order number.${dr.error?` Shopify said: ${esc(dr.error)}`:""}</p>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">${payState(o)==="paid"?`<button class="btn" data-act="pushRetry" ${busy?"disabled":""}>${busy?"Working…":"Finish as paid"}</button>`:""}
+    <a class="btn ghost" href="https://admin.shopify.com/store/${shopSlug}/draft_orders/${encodeURIComponent(String(dr.id).split("/").pop())}" target="_blank" rel="noopener">Open draft in Shopify ↗</a></div></section>`;
+  return `<section class="card"><h2>Shopify</h2><p class="hint">Not in Shopify yet. Use the <strong>Create in Shopify</strong> button at the top of the order to add it; it takes Shopify's next order number.</p>
+    <button class="btn ghost" data-act="pushOpen">Create in Shopify…</button></section>`;
+}
+function shopHeadBtn(o){
+  const slug="1vw01b-1r";
+  if(o.shopify){const nid=String(o.shopify.id).split("/").pop();
+    return `<a class="btn ghost shopbtn" href="https://admin.shopify.com/store/${slug}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener" title="Open this order in Shopify">✓ In Shopify ${esc(o.shopify.name)} ↗</a>`}
+  if(o.status==="cancelled")return "";
+  return `<button class="btn shopbtn go" data-act="pushOpen" ${PUSH.busy===o.id?"disabled":""}>${PUSH.busy===o.id?"Creating in Shopify…":o.shopifyDraft?"Finish in Shopify":"Create in Shopify"}</button>`;
+}
+// Confirmation pop-up: summary, a warning, a tick box, then the final button
+function pushModalRender(){
+  let box=document.getElementById("pushModal");const o=cur();
+  if(!pushOpen||!o||o.id!==pushOpen||o.shopify){if(box)box.remove();if(o&&o.shopify)pushOpen=null;return}
+  if(!box){box=document.createElement("div");box.id="pushModal";box.className="lb-wrap";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-labelledby","pushTitle");document.body.appendChild(box)}
+  const busy=PUSH.busy===o.id,dr=o.shopifyDraft;
+  const L=shopifyLines(o),post=n(o.costing.postage),tot=L.reduce((a,l)=>a+(isFinite(l.price)?l.price*l.qty:0),0)+post;
+  const bad=!dr&&(!L.length||L.some(l=>!isFinite(l.price)||l.price<=0));
+  const ps=payState(o),payTxt={paid:"Paid in full: created as a paid order",deposit:`Deposit of ${gbp(n(o.deposit))}, ${gbp(Math.max(0,tot-n(o.deposit)))} still to pay`,unpaid:"Nothing paid yet"}[ps];
+  const c=o.customer,wasTicked=document.getElementById("pushTick")?.checked;
+  box.innerHTML=`<div class="lb-card push-card">
+    <div class="lb-head"><h2 id="pushTitle">${dr?"Finish this order in Shopify":ps==="paid"?"Create this order in Shopify?":"Create a draft order in Shopify?"}</h2><button class="x" data-act="pushCancel" aria-label="Close" ${busy?"disabled":""}>×</button></div>
+    ${dr?`<div class="push-warn" role="status"><strong>Draft order ${esc(dr.name)} is waiting in Shopify.</strong> To turn it into an order: open it in Shopify, press <strong>Collect payment</strong>, then <strong>Payment due later</strong>${dr.pay==="deposit"?` (then record the ${gbp(n(o.deposit))} deposit on the order)`:""}, or <strong>Mark as paid</strong> if they've paid. The app links to it on the next sync and takes its order number.${dr.error?` Last time Shopify said: ${esc(dr.error)}`:""}</div>`
+    :ps==="paid"?`<div class="push-warn" role="alert"><strong>This creates a real, paid order in your Shopify store.</strong> It will show in your Shopify orders and sales reports, and it can't be undone from this app. To remove it you'd need to cancel it in Shopify.</div>`
+    :`<div class="push-warn" role="alert"><strong>This creates a draft order in your Shopify store.</strong> Shopify only lets this app mark orders as paid, so for an unpaid or deposit order you finish it in Shopify: open the draft, press <strong>Collect payment</strong>, then <strong>Payment due later</strong>${ps==="deposit"?" and record the deposit":""}. The app links to it on the next sync.</div>`}
+    <ul class="items">${L.map(l=>`<li><span>${esc(l.title)}${l.qty>1?` × ${l.qty}`:""}${l.attrs.length?`<small>${esc(l.attrs.map(a=>`${a.key}: ${a.value}`).join(" · "))}</small>`:""}</span><span>${isFinite(l.price)?gbp(l.price*l.qty):"—"}</span></li>`).join("")||`<li><span><em class="muted">No items yet</em></span><span></span></li>`}
+      ${post?`<li><span>Postage</span><span>${gbp(post)}</span></li>`:""}</ul>
+    <div class="money-list">
+      <div class="strong"><span>Total</span><span>${gbp(tot)}</span></div>
+      <div><span>Payment</span><span>${payTxt}</span></div>
+      <div><span>Customer</span><span style="overflow-wrap:anywhere">${esc([c.name,c.email,c.phone].filter(Boolean).join(" · "))||"—"}</span></div>
+      ${["enquiry","quoted"].includes(o.status)?`<div><span>Quote</span><span>Will be marked as accepted</span></div>`:""}</div>
+    ${dr?"":`<label class="check plain" style="margin-top:10px"><input type="checkbox" id="pushShip" data-act="pushShip" ${shipOf(o)?"checked":""} ${busy?"disabled":""}> Needs shipping (posted to the customer, so you can buy a label in Shopify)</label>`}
+    <p class="hint" style="margin:10px 0 0">Wrong? Cancel and change the price, deposit or "Paid in full" under Money on the Info tab. Shopify won't email the customer.</p>
+    ${dr&&ps!=="paid"?"":bad?`<p class="push-bad"><strong>Every item needs a price above £0 before it can go to Shopify.</strong></p>`:`
+    <label class="check plain push-tick"><input type="checkbox" id="pushTick" data-act="pushTick" ${wasTicked?"checked":""} ${busy?"disabled":""}> I've checked the items, total, payment and customer above are right</label>`}
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px;justify-content:flex-end">
+      <button class="btn ghost" data-act="pushCancel" ${busy?"disabled":""}>Cancel</button>
+      ${dr?`<a class="btn ghost" href="https://admin.shopify.com/store/1vw01b-1r/draft_orders/${encodeURIComponent(String(dr.id).split("/").pop())}" target="_blank" rel="noopener">Open draft in Shopify ↗</a>`:""}
+      ${dr&&ps!=="paid"?"":`<button class="btn danger-fill" id="pushYes" data-act="pushGo" ${bad||busy||!wasTicked?"disabled":""}>${busy?"Creating…":dr?"Yes, finish the order as paid":ps==="paid"?"Yes, create the paid order in Shopify":"Yes, create the draft in Shopify"}</button>`}</div>
+  </div>`;
+}
+function gqlPayload(res){let pl=res&&res.payload;
+  if(typeof pl==="string"){const i=pl.indexOf("{");try{pl=JSON.parse(i>=0?pl.slice(i):pl)}catch(_){throw {code:"tool_error",message:pl.slice(0,300)}}}
+  const hasData=pl&&pl.data&&Object.values(pl.data).some(v=>v!=null);
+  if(pl&&pl.errors&&arr(pl.errors).length&&!hasData)throw {code:"tool_error",message:arr(pl.errors).map(e=>e.message||e).join("; ")};
+  return (pl&&pl.data)||{}}
+const uErr=x=>arr(x&&x.userErrors).map(e=>e.message).join("; ");
+function ukPhone(p){let d=String(p||"").replace(/[^\d+]/g,"");if(!d)return "";if(d.startsWith("00"))d="+"+d.slice(2);if(d.startsWith("0"))d="+44"+d.slice(1);if(!d.startsWith("+"))d="+"+d;return /^\+\d{10,15}$/.test(d)?d:""}
+// Link an order in this app to the Shopify order made from it
+function linkPushed(o,so,L){
+  const old=o.num;L=L||shopifyLines(o);
+  o.shopify={id:so.id,name:so.name,src:o.etsyReceipt?"etsy":"draft",receipt:o.etsyReceipt||"",financial:so.displayFinancialStatus,fulfillment:so.displayFulfillmentStatus,fulfilledSeen:false,cancelledSeen:false,
+    total:amt(so.totalPriceSet),items:L.map(l=>({title:l.title,variant:"",sku:"",qty:l.qty,price:l.price})),pushed:true};
+  delete o.shopifyDraft;o.num=so.name;db.sync.maxShopify=Math.max(db.sync.maxShopify||0,numOf(so.name));
+  if(["enquiry","quoted","new"].includes(o.status)){o.status=o.balancePaid?"making":n(o.deposit)>0?"deposit":"making";o.completed=""}
+  addLog(o,`Now Shopify order ${so.name}${old&&old!==so.name?` (was ${old})`:""}`);
+}
+const ORDER_F=`id name displayFinancialStatus displayFulfillmentStatus totalPriceSet{shopMoney{amount}}`;
+// Drafts finished in Shopify: link them up (called from sync)
+async function linkDrafts(mcp){
+  for(const o of db.orders.filter(x=>x.shopifyDraft&&!x.shopify)){
+    try{const res=await mcp.callTool(SHOPIFY,"graphql_query",{query:`query($id:ID!){draftOrder(id:$id){status order{${ORDER_F}}}}`,variables:{id:o.shopifyDraft.id}},{cache:false});
+      const d=gqlPayload(res).draftOrder;
+      if(d&&d.order){linkPushed(o,d.order);addLog(o,"Draft finished in Shopify and linked")}
+      else if(!d){addLog(o,`Draft ${o.shopifyDraft.name} no longer in Shopify`);delete o.shopifyDraft}
+    }catch(_){}
+  }
+}
+async function pushShopify(o){
+  if(PUSH.busy)return;
+  const mcp=await claude.use("mcp");if(!mcp){toast("Shopify isn't reachable just now. Try again in a minute.");return}
+  const run=async(query,variables)=>gqlPayload(await mcp.callTool(SHOPIFY,"graphql_mutation",{query,variables},{cache:false}));
+  PUSH.busy=o.id;safeRender();pushModalRender();
+  const ps=payState(o),money=v=>({amount:(+v).toFixed(2),currencyCode:"GBP"});
+  try{
+    let dr=o.shopifyDraft;
+    if(!dr){
+      const L=shopifyLines(o),c=o.customer,nm=(c.name||"").trim().split(/\s+/).filter(Boolean),post=n(o.costing.postage);
+      const first=nm.length>1?nm.slice(0,-1).join(" "):(nm[0]||""),last=nm.length>1?nm[nm.length-1]:"";
+      const email=/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test((c.email||"").trim())?c.email.trim():"",ph=ukPhone(c.phone);
+      const input={
+        lineItems:L.map(l=>({title:l.title,quantity:l.qty,originalUnitPriceWithCurrency:money(l.price),requiresShipping:shipOf(o),taxable:true,customAttributes:l.attrs.slice(0,20)})),
+        note:[o.etsyReceipt?"From LW Orders":`From LW Orders, quote ${qnum(o)}`,o.due?`Ready by ${fmtDate(o.due)}`:"",c.address?`Address: ${c.address}`:"",
+          ps==="deposit"?`Deposit paid: ${gbp(n(o.deposit))}`:"",o.etsyReceipt?`Etsy receipt #${o.etsyReceipt} (paid on Etsy)`:"",o.quoteNote||""].filter(Boolean).join("\n"),
+        tags:["LW Orders","Custom order",...(o.etsyReceipt||o.customer.source==="Etsy"?["Etsy"]:[])]};
+      if(o.etsyReceipt)input.poNumber="Etsy "+o.etsyReceipt;
+      // Etsy buyers: put the delivery address on the Shopify order so it can be shipped from there
+      const adr=(c.address||"").split(",").map(x=>x.trim()).filter(Boolean),pcI=adr.findIndex(x=>/\b[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}\b/i.test(x));
+      if(first&&adr.length&&pcI>=0){const pcM=adr[pcI].match(/\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i),before=adr[pcI].replace(pcM[0],"").trim();
+        let lines=adr.slice(0,pcI).concat(before?[before]:[]);
+        const COUNTY=/shire$|^(?:norfolk|suffolk|essex|kent|cornwall|devon|dorset|surrey|somerset|rutland|cumbria|merseyside|middlesex|county durham|tyne and wear|isle of wight|(?:east|west) sussex|(?:west|south|north) yorkshire|east riding of yorkshire|greater (?:london|manchester)|west midlands)$/i;
+        let county="";if(lines.length>2&&COUNTY.test(lines[lines.length-1]))county=lines.pop();
+        input.shippingAddress={firstName:first,lastName:last,address1:lines[0]||"",address2:lines.length>2?lines.slice(1,-1).join(", "):"",city:lines.length>1?lines[lines.length-1]:"",zip:pcM[1].toUpperCase(),countryCode:"GB"}}
+      if(post)input.shippingLine={title:"Postage",priceWithCurrency:money(post)};
+      if(email)input.email=email;
+      if(ph)input.phone=ph;
+      if(first)input.billingAddress={firstName:first,lastName:last,countryCode:"GB",...(ph?{phone:ph}:{})};
+      const Q=`mutation($input:DraftOrderInput!){draftOrderCreate(input:$input){draftOrder{id name} userErrors{field message}}}`;
+      let d=await run(Q,{input}),r=d.draftOrderCreate;
+      if(r&&!r.draftOrder&&/phone/i.test(uErr(r))){delete input.phone;if(input.billingAddress)delete input.billingAddress.phone;d=await run(Q,{input});r=d.draftOrderCreate}
+      if(!r||!r.draftOrder)throw {code:"tool_error",message:uErr(r)||"Shopify didn't create the draft order."};
+      dr=o.shopifyDraft={id:r.draftOrder.id,name:r.draftOrder.name,pay:ps};
+      addLog(o,`Draft order ${dr.name} created in Shopify`);save();
+    }
+    if(ps!=="paid"){
+      // Shopify only lets this connection mark orders as paid, so unpaid / deposit orders are finished in Shopify
+      if(["enquiry","quoted"].includes(o.status)){o.status=n(o.deposit)>0?"deposit":"making";o.completed=""}
+      save();toast(`Draft ${dr.name} is in Shopify. Open it and choose Payment due later to make it an order.`);
+      return;
+    }
+    const cd=await run(`mutation($id:ID!){draftOrderComplete(id:$id){draftOrder{order{${ORDER_F}}} userErrors{field message}}}`,{id:dr.id});
+    const cr=cd.draftOrderComplete,so=cr&&cr.draftOrder&&cr.draftOrder.order;
+    if(!so){dr.error=uErr(cr)||"no order came back";save();throw {code:"draft_only",message:dr.error}}
+    linkPushed(o,so);pushOpen=null;save();toast(`Order ${so.name} created in Shopify and marked paid`);
+  }catch(e){
+    const msg=String((e&&e.message)||"").replace(/^Mutation failed with \d+ error\(s\):\s*-?\s*/i,"").trim();
+    toast(e&&e.code==="draft_only"?"The draft is in Shopify but couldn't be finished from here. Open it in Shopify.":(msg?"Shopify said: "+msg:(SYNC_MSG[e&&e.code]||"Couldn't create the order in Shopify.")));
+    if(e&&e.code!=="draft_only"&&msg)addLog(o,"Shopify order not created: "+msg);
+    save();
+  }finally{PUSH.busy=null;safeRender();pushModalRender()}
+}
+function onlineCard(o){
+  const sh=o.shopify,shopSlug=((db.sync.last&&db.sync.last.shop)||"").replace(".myshopify.com","");
+  const nid=String(sh.id).split("/").pop();
+  return `<section class="card"><h2>${sh.pushed?"Shopify":SRC[sh.src].label} order <span class="tot">${esc(sh.name)}</span></h2>
+    <div class="money-list">
+      <div><span>Payment</span><span>${niceStatus(sh.financial)}</span></div>
+      <div><span>Dispatch</span><span>${niceStatus(sh.fulfillment)}</span></div>
+      ${sh.receipt?`<div><span>Etsy receipt</span><span>#${esc(sh.receipt)}</span></div>`:""}
+      <div><span>Customer paid</span><span>${gbp(sh.total)}</span></div></div>
+    <ul class="items">${(sh.items||[]).map(li=>`<li><span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
+    ${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}
+  </section>`;
+}
+
+/* ---------- Running order: the job queue, in the order you choose, with a full job sheet for each ---------- */
+const RUN_FIELDS=[["items","Items to make"],["notes","Order notes"],["spec","Specification"],["cut","Cutting list"],["mats","Materials & hardware"],["stages","Workshop stages"],["bench","My workshop note"],["ship","Deliver to"],["contact","Contact"],["pay","Payment"],["quote","Quote notes"]];
+const RUN_LABEL=Object.fromEntries(RUN_FIELDS);
+let runDrag=null;
+function runCfg(){
+  const s=db.settings,r=s.running||{};
+  const f=(r.fields||[]).filter(x=>RUN_LABEL[x[0]]).map(x=>[x[0],!!x[1]]);
+  RUN_FIELDS.forEach(([k])=>{if(!f.some(x=>x[0]===k))f.push([k,k!=="mats"])});
+  return {order:r.order||[],fields:f,st:r.st||["new","deposit","making","ready"]};
+}
+function runSave(p){db.settings.running={...runCfg(),...p};save()}
+// Your own sequence first; anything you haven't placed yet follows, soonest due date first
+function runList(){
+  const c=runCfg(),pos=new Map(c.order.map((id,i)=>[id,i]));
+  return db.orders.filter(o=>isActive(o)&&c.st.includes(o.status)).sort((a,b)=>{
+    const x=pos.has(a.id)?pos.get(a.id):1e9,y=pos.has(b.id)?pos.get(b.id):1e9;
+    return x-y||(a.due||"9999").localeCompare(b.due||"9999")||numOf(a.num)-numOf(b.num)});
+}
+const runNote=o=>String(o.notes||"").split("\n").filter(l=>!/^\s*Synced from Etsy receipt #?\d+\s*$/i.test(l)).join("\n").trim();
+function runItems(o){
+  const sh=o.shopify&&o.shopify.items&&o.shopify.items.length?o.shopify.items:null;
+  const out=sh?sh.map((li,i)=>({key:"i"+i,qty:li.qty,title:li.title,variant:li.variant,sku:li.sku,sub:[]}))
+    :[{key:"i0",qty:Math.max(1,Math.round(n(o.qty))),title:o.item||"Untitled order",variant:"",sku:"",sub:[]}];
+  (o.extras||[]).filter(exOn).forEach((x,i)=>out.push({key:"x"+i,qty:exQ(x),title:x.desc||"Extra item",variant:"",sku:"",sub:specOf(x.spec)}));
+  return out;
+}
+// Every costed thing on the order: the main item, then any extras
+const runJobs=o=>[{name:"",c:o.costing,q:Math.max(1,Math.round(n(o.qty)))},...(o.extras||[]).filter(exOn).map(x=>({name:x.desc||"Extra item",c:exEnsure(o,x).costing,q:exQ(x)}))];
+function runCut(o){
+  const rows=[],need=[];
+  runJobs(o).forEach(j=>{let a=0;
+    j.c.leather.forEach(r=>{if(!(sqft(r)>0))return;a+=sqft(r);const l=lthById(r[5]);
+      rows.push({piece:[j.name,r[0]||"Piece"].filter(Boolean).join(": "),leather:l&&l.name||"",size:`${n(r[1])} × ${n(r[2])} cm`,no:Math.round(n(r[3])*j.q)})});
+    if(a)need.push(`${j.name?j.name+": ":""}${fmtFt(a*(1+n(j.c.waste)/100)*j.q)} of leather, including ${n(j.c.waste)}% waste`)});
+  return {rows,need};
+}
+function runStages(o){const q=Math.max(1,Math.round(n(o.qty)));
+  return (o.costing.lab||[]).filter(r=>String(r[0]).trim()).map(r=>({name:String(r[0]).trim(),mins:n(r[1])*q}))}
+const minTxt=m=>m>=60?`${Math.floor(m/60)}h${m%60?` ${Math.round(m%60)}m`:""}`:`${Math.round(m)}m`;
+// Plain lines for one section; used by the PDF and by the simple sections on screen. Empty = nothing to show
+function runLines(o,k){
+  const t=totals(o),c=o.customer;
+  switch(k){
+    case "notes":return runNote(o)?runNote(o).split("\n"):[];
+    case "spec":return specOf(o.spec);
+    case "mats":return runJobs(o).flatMap(j=>j.c.mat.filter(r=>String(r[0]).trim()).map(r=>`${j.name?j.name+": ":""}${r[0]} × ${+(n(r[1])*j.q).toFixed(2)}`));
+    case "stages":return runStages(o).map(s=>s.name+(s.mins?` (${minTxt(s.mins)})`:""));
+    case "bench":return o.benchNote?String(o.benchNote).split("\n"):[];
+    case "ship":return c.address?[c.name,...c.address.split(",")].map(x=>String(x||"").trim()).filter(Boolean):[];
+    case "contact":return [c.phone,c.email,c.source&&`From: ${c.source}`,o.shopify&&o.shopify.receipt&&`Etsy receipt #${o.shopify.receipt}`].filter(Boolean);
+    case "pay":{const post=n(o.costing.postage),tot=o.shopify&&n(o.shopify.total)?n(o.shopify.total):isFinite(t.total)?t.total+post:NaN;
+      const L=[isFinite(tot)?`Total ${gbp(tot)}${post?`, including ${gbp(post)} postage`:""}${t.hasAgreed?"":" (suggested price)"}`:"No price yet"];
+      if(o.balancePaid)L.push("Paid in full");else if(isFinite(tot)){if(n(o.deposit))L.push(`Deposit paid ${gbp(n(o.deposit))}`);L.push(`${gbp(Math.max(0,tot-n(o.deposit)))} to collect`)}
+      return L}
+    case "quote":return o.quoteNote?String(o.quoteNote).split("\n"):[];
+  }
+  return [];
+}
+function runBlock(o,k){
+  const tk=o.ticks||{},h=(x="")=>`<h3><span>${RUN_LABEL[k]}</span>${x}</h3>`;
+  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span><span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
+  if(k==="bench")return `<section class="jb wide">${h()}<textarea data-bench="${esc(o.id)}" aria-label="My workshop note for ${esc(o.num)}" placeholder="Anything to remember at the bench">${esc(o.benchNote||"")}</textarea></section>`;
+  if(k==="stages"){const s=runStages(o);return s.length?`<section class="jb wide">${h()}<div class="jstages">${s.map(x=>`<button class="jstage" data-act="runTick" data-id="${esc(o.id)}" data-k="${esc("s:"+x.name)}" aria-pressed="${!!tk["s:"+x.name]}">${esc(x.name)}${x.mins?` · ${minTxt(x.mins)}`:""}</button>`).join("")}</div></section>`:""}
+  if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
+  const L=runLines(o,k);
+  if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:`<section class="jb wide">${h()}<p class="muted">${o.shopify&&o.shopify.src==="etsy"?`Nothing came through from Etsy. If this one is personalised, check receipt #${esc(o.shopify.receipt)} on Etsy.`:"No notes on this order."}</p></section>`;
+  if(!L.length)return "";
+  return `<section class="jb">${h(k==="ship"?`<button class="btn ghost small" data-act="runCopy" data-id="${esc(o.id)}">Copy</button>`:"")}<p>${esc(L.join("\n"))}</p></section>`;
+}
+function renderRunning(){
+  const c=runCfg(),list=runList(),placed=new Set(c.order),manual=list.some(o=>placed.has(o.id));
+  const short=o=>{const i=runItems(o);return i[0].title+(i.length>1?` + ${i.length-1} more`:"")};
+  const set=view.runSet?`<div class="runset"><section><h2>Details on each job</h2><p class="hint" style="margin:0 0 8px">Tick what you want to see. Use the arrows to change the order it appears in.</p>
+    ${c.fields.map(([k,on],i)=>`<div class="rf"><label class="check"><input type="checkbox" data-runf="${k}" ${on?"checked":""}> ${RUN_LABEL[k]}</label><button data-act="runField" data-i="${i}" data-d="-1" aria-label="Move ${RUN_LABEL[k]} up" ${i?"":"disabled"}>↑</button><button data-act="runField" data-i="${i}" data-d="1" aria-label="Move ${RUN_LABEL[k]} down" ${i<c.fields.length-1?"":"disabled"}>↓</button></div>`).join("")}</section>
+    <section class="runst"><h2>Orders to include</h2><p class="hint" style="margin:0 0 8px">By status.</p>${ACTIVE.map(([k,l])=>`<label class="check"><input type="checkbox" data-runst="${k}" ${c.st.includes(k)?"checked":""}> ${l} (${db.orders.filter(o=>o.status===k).length})</label>`).join("")}</section></div>`:"";
+  return `<div class="pagehead"><h1>Running order</h1><div class="runacts"><button class="btn ghost" data-act="runSet" aria-expanded="${!!view.runSet}">${view.runSet?"Done":"Customise"}</button>${list.length?`<button class="btn" data-act="runPdf">Save as PDF</button>`:""}</div></div>${set}
+  ${list.length?`<div class="run"><section class="runq" aria-label="Queue"><h2>Queue ${manual?`<button class="btn ghost small" data-act="runReset">Sort by due date</button>`:""}</h2>
+    <p class="hint" style="margin:0 0 10px">${manual?"In your own order. New orders join at the bottom.":"Soonest due first. Drag to set your own order."}</p>
+    <ol id="runOl">${list.map((o,i)=>{const d=dueInfo(o);return `<li class="rq ${d.cls}" data-id="${esc(o.id)}"><button class="grip" data-grip aria-hidden="true" tabindex="-1">⠿</button>
+      <button class="rqgo" data-act="runGo" data-id="${esc(o.id)}"><b>${i+1}. ${esc(short(o))}</b><small>${esc(o.num)} · ${esc(o.customer.name.trim())||"No customer yet"}</small><br><small class="${d.cls}">${d.txt}</small></button>
+      <button data-act="runMove" data-id="${esc(o.id)}" data-d="-1" aria-label="Move ${esc(o.num)} up" ${i?"":"disabled"}>↑</button><button data-act="runMove" data-id="${esc(o.id)}" data-d="1" aria-label="Move ${esc(o.num)} down" ${i<list.length-1?"":"disabled"}>↓</button></li>`}).join("")}</ol></section>
+  <div class="runsheets">${list.map((o,i)=>{const d=dueInfo(o);return `<article class="js ${d.cls}" id="js-${esc(o.id)}"><div class="jshead"><span class="jspos">${i+1}</span>
+      <div class="who"><h2>${esc(o.customer.name.trim())||"No customer yet"}</h2><div class="meta">${esc(o.num)} · ordered ${fmtShort(o.created)}${o.due?` · due ${fmtShort(o.due)}`:""} · <span class="${d.cls}">${d.txt}</span></div></div>
+      <div class="statusbox"><select data-runstatus="${esc(o.id)}" aria-label="Status of ${esc(o.num)}">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button class="btn ghost" data-act="open" data-id="${esc(o.id)}" data-from="running">Open order</button></div></div>
+    <div class="jsgrid">${c.fields.filter(x=>x[1]).map(x=>runBlock(o,x[0])).join("")}</div></article>`}).join("")}</div></div>`
+  :`<div class="empty"><b>Nothing in the running order</b>Orders appear here when they come in. Press Customise to choose which statuses to include.</div>`}`;
+}
+function runSetOrder(ids){
+  // Keep the places of orders that are hidden just now, drop ones that are finished or deleted
+  const live=new Set(db.orders.filter(isActive).map(o=>o.id)),seen=new Set(ids);
+  runSave({order:[...ids,...runCfg().order.filter(id=>live.has(id)&&!seen.has(id))]});
+  const y=window.scrollY,q=document.querySelector(".runq"),qy=q?q.scrollTop:0;render();window.scrollTo(0,y);const q2=document.querySelector(".runq");if(q2)q2.scrollTop=qy;
+}
+function runMove(id,d){const ids=runList().map(o=>o.id),i=ids.indexOf(id),j=i+d;if(i<0||j<0||j>=ids.length)return;
+  ids.splice(j,0,ids.splice(i,1)[0]);runSetOrder(ids);
+  const b=[...document.querySelectorAll(`#runOl [data-act="runMove"][data-d="${d}"]`)].find(x=>x.dataset.id===id);if(b&&!b.disabled)b.focus()}
+document.addEventListener("pointerdown",e=>{const g=e.target.closest("[data-grip]");if(!g||e.button)return;e.preventDefault();
+  const li=g.closest(".rq");runDrag={li,id:e.pointerId,y:e.clientY,moved:false};li.classList.add("drag");
+  try{g.setPointerCapture(e.pointerId)}catch(_){}});
+document.addEventListener("pointermove",e=>{const D=runDrag;if(!D||e.pointerId!==D.id)return;
+  // Scroll along when dragging near the top or bottom of the screen
+  if(e.clientY<110)window.scrollBy(0,-12);else if(e.clientY>innerHeight-100)window.scrollBy(0,12);
+  const sibs=[...D.li.parentElement.children].filter(x=>x!==D.li);
+  const before=sibs.find(x=>{const r=x.getBoundingClientRect();return e.clientY<r.top+r.height/2})||null;
+  if(D.li.nextElementSibling!==before){D.li.parentElement.insertBefore(D.li,before);D.moved=true}});
+const runDrop=e=>{const D=runDrag;if(!D||e.pointerId!==D.id)return;runDrag=null;D.li.classList.remove("drag");
+  if(e.type==="pointercancel"||!D.moved){if(view.page==="running")safeRender();return}
+  runSetOrder([...document.querySelectorAll("#runOl .rq")].map(x=>x.dataset.id))};
+document.addEventListener("pointerup",runDrop);document.addEventListener("pointercancel",runDrop);
+function buildRunPdf(){
+  const INK=[.071,.071,.071],MUTED=[.373,.373,.373],LINE=[.8,.8,.8],SOFT=[.94,.94,.94];
+  const d=new PDF.Doc(),L=40,R=d.W-40,B=d.H-44,c=runCfg(),list=runList();let y=0;
+  const top=()=>{d.text(L,44,"Running order",{font:"F3",size:18,color:INK});d.text(R,44,`${fmtDate(today())}  ·  page ${d.pages.length}`,{size:9,color:MUTED,align:"right"});y=62};
+  const ensure=h=>{if(y+h>B){d.add();top()}};
+  const para=(s,o={})=>PDF.wrap(s,o.size||10,!!o.bold,(o.w||R-L)-(o.in||0)).forEach(l=>{ensure(14);d.text(L+(o.in||0),y+10,l,{size:o.size||10,font:o.bold?"F2":"F1",color:o.color||INK});y+=(o.size||10)+3.5});
+  top();
+  list.forEach((o,i)=>{
+    ensure(120);d.rect(L,y,R-L,28,SOFT);
+    d.text(L+8,y+19,`${i+1}.  ${o.num}   ${PDF.wrap(o.customer.name.trim()||"No customer yet",12,true,250)[0]}`,{font:"F2",size:12,color:INK});
+    d.text(R-8,y+19,o.due?`Due ${fmtDate(o.due)}`:"No due date",{font:"F2",size:10,color:INK,align:"right"});y+=34;
+    const sec=(t,fn)=>{ensure(32);d.text(L,y+9,t,{font:"F2",size:8,color:MUTED});y+=12;fn();y+=5};
+    c.fields.filter(x=>x[1]).forEach(([k])=>{
+      if(k==="items"){sec(RUN_LABEL[k],()=>runItems(o).forEach(it=>{ensure(18);d.stroke(L,y+1,10,10,INK,.8);para(`${it.qty} × ${it.title}`,{bold:true,size:10.5,in:18});[it.variant,...it.sub,it.sku&&`SKU ${it.sku}`].filter(Boolean).forEach(s=>para(s,{in:18}))}));return}
+      if(k==="cut"){const q=runCut(o);if(q.rows.length)sec(RUN_LABEL[k],()=>{q.rows.forEach(r=>para(`${r.no} off   ${r.size}   ${r.piece}${r.leather?`  (${r.leather})`:""}`));q.need.forEach(s=>para(s,{size:9,color:MUTED}))});return}
+      if(k==="stages"){const s=runLines(o,k);if(s.length)sec(RUN_LABEL[k],()=>{let x=L;ensure(16);s.forEach(t=>{const w=PDF.width(t,9.5,false)+28;if(x+w>R&&x>L){x=L;y+=16;ensure(16)}d.stroke(x,y+1,9,9,INK,.7);d.text(x+14,y+9,t,{size:9.5,color:INK});x+=w});y+=16});return}
+      const s=runLines(o,k);if(!s.length)return;
+      sec(RUN_LABEL[k],()=>{if(k==="ship"||k==="contact"||k==="pay"||k==="spec")para(s.join(k==="ship"?", ":"   ·   "));else s.forEach(t=>t.trim()?para(t,{bold:k==="notes"}):y+=5)});
+    });
+    y+=4;d.line(L,y,R,y,LINE);y+=14;
+  });
+  return d.bytes();
+}
+
+/* ---------- Restock: shop items running low, from Shopify's stock and sales ---------- */
+const KEY_STOCK="lwOrders.stock.v1",RS={busy:false,err:null,tried:false,write:false};
+let STOCK=null;try{STOCK=JSON.parse(localStorage.getItem(KEY_STOCK)||"null")}catch(_){}
+if(!STOCK||!Array.isArray(STOCK.v))STOCK=null;
+const rsCfg=()=>({at:1,to:3,items:{},...(db.settings.restock||{})});
+function rsSave(p){db.settings.restock={...rsCfg(),...p};save()}
+function rsSet(id,p){const c=rsCfg(),it={...(c.items[id]||{}),...p};Object.keys(it).forEach(k=>{if(it[k]==null)delete it[k]});
+  const items={...c.items};if(Object.keys(it).length)items[id]=it;else delete items[id];rsSave({items})}
+const rsItem=x=>rsCfg().items[x.id]||{};
+const rsFind=id=>STOCK&&STOCK.v.find(x=>x.id===id);
+const rsName=x=>x.p+(x.t?` (${x.t})`:"");
+// A count below zero means more were sold than Shopify had; the shelf itself can't hold fewer than none
+const rsShelf=x=>Math.max(0,x.on);
+const rsSpare=x=>rsShelf(x)-x.com;
+const stDays=()=>STOCK&&STOCK.days||90;
+const rsKeep=x=>rsItem(x).to||Math.max(rsCfg().to,Math.ceil(n(x.sold)*30/stDays()));
+const rsLow=x=>rsSpare(x)<=Math.min(rsCfg().at,rsKeep(x)-1);
+const rsMake=x=>rsItem(x).n||Math.max(1,rsKeep(x)-rsSpare(x));
+function rsLists(){
+  const all=STOCK?STOCK.v:[],now=[],slow=[],skip=[];
+  all.forEach(x=>{const it=rsItem(x);
+    if(it.n)now.push(x);else if(it.off)skip.push(x);
+    else if(rsLow(x))(x.sold>0||x.com>0||!STOCK.sales?now:slow).push(x)});
+  now.sort((a,b)=>(b.com>rsShelf(b))-(a.com>rsShelf(a))||n(b.sold)-n(a.sold)||rsSpare(a)-rsSpare(b)||rsName(a).localeCompare(rsName(b)));
+  return {now,slow,skip,all};
+}
+function rsShown(){const k=view.rst||"now",q=(view.rsq||"").trim().toLowerCase(),L=rsLists()[k]||[];
+  return k==="all"&&q?L.filter(x=>(rsName(x)+" "+x.sku).toLowerCase().includes(q)):L}
+function rsDraw(){const y=window.scrollY;render();window.scrollTo(0,y)}
+const rsSum=L=>{const t=L.reduce((a,x)=>a+rsMake(x),0);return `${L.length} item${L.length===1?"":"s"}, ${t} to make`};
+function rsTotals(){const e=document.getElementById("rsSum");if(e)e.textContent=rsSum(rsShown())}
+function rsRow(x,k){
+  const it=rsItem(x),sh=rsShelf(x),sp=rsSpare(x),low=rsLow(x),listed=!!it.n||(!it.off&&low),id=esc(x.id);
+  const btn=(a,l,g=true)=>`<button class="btn small${g?" ghost":""}" data-act="${a}" data-id="${id}">${l}</button>`;
+  const done=view.rsDone===x.id;
+  return `<div class="rs ${sp<=0?"out":low?"low":""}"><div class="what"><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}
+      <small><span class="stk">${sh} in stock</span>${x.com?` · <span class="${x.com>sh?"owe":""}">${x.com} needed for open orders</span>`:""}${STOCK.sales?` · ${n(x.sold)} sold in ${stDays()} days`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div>
+    <div><label for="rk-${id}">Keep</label><input type="number" min="0" step="1" id="rk-${id}" data-rs="to" data-id="${id}" value="${it.to||""}" placeholder="${rsKeep(x)}"></div>
+    ${listed||k==="slow"?`<div class="mk"><label for="rn-${id}">Make</label><input type="number" min="0" step="1" id="rn-${id}" data-rs="n" data-id="${id}" value="${rsMake(x)}"></div>`:"<div></div>"}
+    <div class="rsbtns">${k==="skip"?btn("rsUnskip","Flag again"):k==="slow"?btn("rsFlag","Add to list")+btn("rsSkip","Don't restock"):listed?btn("rsDone","Made",false)+btn("rsSkip","Don't restock"):btn("rsFlag","Add to list")}</div>
+    ${done?`<div class="rsok"><div><label for="rsMade">Made</label><input type="number" min="1" step="1" id="rsMade" value="${rsMake(x)}"></div>
+      <p>Shopify's stock will change from ${x.on} to <strong id="rsTo">${sh+rsMake(x)}</strong>.${x.on<0?" It was below zero, so it starts again from 0.":""}</p>
+      <button class="btn" data-act="rsAdd" ${RS.write?"disabled":""}>${RS.write?"Saving…":"Add to Shopify stock"}</button><button class="btn ghost" data-act="rsCancel">Cancel</button></div>`:""}</div>`;
+}
+function renderRestock(){
+  const c=rsCfg(),k=view.rst||"now",R=rsLists(),L=rsShown();
+  const opt=(a,b,v,f)=>Array.from({length:b-a+1},(_,i)=>a+i).map(i=>`<option value="${i}" ${i===v?"selected":""}>${f(i)}</option>`).join("");
+  const head=`<div class="pagehead"><div><h1>Restock</h1><div class="muted">${RS.busy?"Checking Shopify stock…":STOCK?`Stock checked ${ago(STOCK.at)}`:"Stock not checked yet"}</div></div>
+    <div class="runacts">${STOCK&&L.length&&k!=="skip"&&k!=="all"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
+    ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
+  if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
+  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l} · ${R[f].length}</button>`;
+  const hint={now:"Low in stock and selling, or needed for an open order.",slow:`Low in stock, but none sold in the last ${stDays()} days. Add the ones you want to make.`,all:"Every item Shopify counts stock for.",skip:"Items you've chosen not to restock, such as made-to-order ones."}[k];
+  const none={now:"Nothing to restock",slow:"Nothing here",all:"No items match",skip:"Nothing skipped"}[k];
+  return head+`<div class="rsbar"><div><label for="rs-at">Flag when stock is</label><select id="rs-at" data-rscfg="at">${opt(0,10,c.at,i=>i?`${i} or fewer`:"None left")}</select></div>
+    <div><label for="rs-to">Keep at least</label><select id="rs-to" data-rscfg="to">${opt(1,20,c.to,i=>`${i} of each`)}</select></div>
+    <p>Best sellers are topped up to about a month of sales if that's more. Type in Keep to set your own level for an item, or in Make to change how many.</p></div>
+  <div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}</div>
+  ${k==="all"?`<p><input class="search" type="search" id="rsSearch" placeholder="Search items or SKU" aria-label="Search stock" value="${esc(view.rsq||"")}"></p>`:""}
+  <p class="muted">${k==="now"||k==="slow"?`<strong id="rsSum" style="color:var(--ink)">${rsSum(L)}</strong>. `:""}${hint}</p>
+  ${L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
+  ${k==="now"&&(STOCK.loose||STOCK.untracked||!STOCK.sales)?`<p class="hint" style="margin-top:14px">${[!STOCK.sales?"Sales figures couldn't be read, so every low item is listed here.":"",STOCK.loose?`${STOCK.loose} more sold in ${stDays()} days weren't linked to a shop item (custom orders, or Etsy items that don't match), so they aren't counted here.`:"",STOCK.untracked?`${STOCK.untracked} item option${STOCK.untracked===1?" isn't":"s aren't"} checked because Shopify isn't counting their stock.`:""].filter(Boolean).join(" ")}</p>`:""}`;
+}
+const STOCK_Q=`query($first:Int,$after:String){ productVariants(first:$first, after:$after, query:"product_status:active"){ nodes{ id title sku product{ title } inventoryItem{ id tracked inventoryLevels(first:5){ nodes{ location{ id isFulfillmentService } quantities(names:["on_hand","committed"]){ name quantity } } } } } pageInfo{ hasNextPage endCursor } } }`;
+const qtyOf=(lv,k)=>{const q=arr(lv&&lv.quantities).find(x=>x.name===k);return q?n(q.quantity):0};
+async function loadStock(manual){
+  if(RS.busy||!db)return;
+  RS.tried=true;
+  const mcp=await claude.use("mcp");
+  if(!mcp){RS.err="Shopify isn't reachable just now. Try again in a minute.";if(view.page==="restock")safeRender();return}
+  if(!manual&&await shopifyPerm()!=="granted")return;
+  RS.busy=true;if(view.page==="restock")safeRender();
+  try{
+    const call=async input=>gqlPayload(await mcp.callTool(SHOPIFY,"graphql_query",input,{cache:false}));
+    const v=[];let after=null,pages=0,untracked=0;
+    do{
+      const d=await call({query:STOCK_Q,first:100,...(after?{after}:{})}),c=d.productVariants;
+      if(!c||!Array.isArray(c.nodes))throw {code:"tool_error",message:"Shopify's answer didn't include any stock."};
+      c.nodes.forEach(x=>{const it=x.inventoryItem||{},lv=arr(it.inventoryLevels&&it.inventoryLevels.nodes).filter(l=>l.location&&!l.location.isFulfillmentService);
+        if(!it.tracked){untracked++;return}
+        if(!lv.length)return;
+        v.push({id:String(x.id).split("/").pop(),item:it.id,loc:lv[0].location.id,p:(x.product&&x.product.title)||"Item",t:x.title==="Default Title"?"":x.title||"",sku:x.sku||"",on:qtyOf(lv[0],"on_hand"),com:qtyOf(lv[0],"committed"),sold:0})});
+      after=c.pageInfo&&c.pageInfo.hasNextPage?c.pageInfo.endCursor:null;pages++;
+    }while(after&&pages<20);
+    let sales=false,loose=0,days=90;
+    try{
+      const r=await lwSales();
+      sales=true;days=r.days;loose=r.loose;const by=new Map(v.map(x=>[x.id,x]));
+      r.sold.forEach(([id,q])=>{const x=by.get(String(id));if(x)x.sold=q})
+    }catch(e){console.error(e)}
+    STOCK={at:new Date().toISOString(),v,untracked,loose,sales,days};RS.err=null;
+    try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
+    if(manual)toast("Stock checked");
+  }catch(e){RS.err="Couldn't check stock. "+(SYNC_MSG[e&&e.code]&&e.code!=="tool_error"?SYNC_MSG[e.code]:(e&&e.message)||"Try again shortly.")}
+  finally{RS.busy=false;renderNav();if(view.page==="restock")safeRender()}
+}
+// Adds what you've made to Shopify's count. Shopify refuses it if the count moved since we last looked
+async function rsAdd(x,made){
+  if(!x||RS.write)return;
+  if(!(made>0)){toast("Enter how many you made");return}
+  const mcp=await claude.use("mcp");if(!mcp){toast("Shopify isn't reachable just now. Try again in a minute.");return}
+  RS.write=true;rsDraw();
+  try{
+    const d=gqlPayload(await mcp.callTool(SHOPIFY,"graphql_query",{query:`query($id:ID!,$loc:ID!){ inventoryItem(id:$id){ inventoryLevel(locationId:$loc){ quantities(names:["on_hand","committed"]){ name quantity } } } }`,variables:{id:x.item,loc:x.loc}},{cache:false}));
+    const lv=d.inventoryItem&&d.inventoryItem.inventoryLevel;if(!lv)throw {message:"that item's stock couldn't be read"};
+    const on=qtyOf(lv,"on_hand");x.com=qtyOf(lv,"committed");
+    if(on!==x.on){x.on=on;toast("Stock had changed in Shopify. Check the new figures, then add again.");return}
+    const key=crypto.randomUUID(),to=rsShelf(x)+made;
+    const m=gqlPayload(await mcp.callTool(SHOPIFY,"graphql_mutation",{query:`mutation($input:InventorySetQuantitiesInput!){ inventorySetQuantities(input:$input) @idempotent(key:"${key}"){ inventoryAdjustmentGroup{ id } userErrors{ code field message } } }`,
+      variables:{input:{name:"on_hand",reason:"received",quantities:[{inventoryItemId:x.item,locationId:x.loc,quantity:to,changeFromQuantity:on}]}}},{cache:false}));
+    const r=m.inventorySetQuantities,er=uErr(r);
+    if(!r||er)throw {message:er||"nothing came back"};
+    x.on=to;rsSet(x.id,{n:null});view.rsDone=null;
+    try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
+    toast(`${made} added. Shopify now has ${to}`);
+  }catch(e){const msg=String((e&&e.message)||"").replace(/^Mutation failed with \d+ error\(s\):\s*-?\s*/i,"").trim();toast("Stock not updated. "+(msg?"Shopify said: "+msg:"Try again shortly."))}
+  finally{RS.write=false;if(view.page==="restock")rsDraw()}
+}
+
+/* ---------- Setup page ---------- */
+function renderSetup(){
+  const L=db.sync.last,perm=SY.perm;
+  const connected=L&&L.ok;
+  const status=SY.busy?`<div class="syncline"><span class="dot"></span><span>Checking Shopify…</span></div>`
+    :connected?`<div class="syncline"><span class="dot ok"></span><span>Connected to <strong>LW Leatherworking</strong> · last synced ${ago(L.at)}</span></div>`
+    :L&&!L.ok?`<div class="syncline"><span class="dot bad"></span><span><strong>Last sync didn't work.</strong> ${esc(L.error||"")}</span></div>`
+    :`<div class="syncline"><span class="dot"></span><span><strong>Not connected yet.</strong> Press Connect Shopify.</span></div>`;
+  const where=P.mode==="online"?`<div class="syncline"><span class="dot ok"></span><span>Saved in your own online store. You can see it on any phone or computer where you've signed in with your passcode.</span></div>`
+    :P.mode==="local"?`<div class="syncline"><span class="dot bad"></span><span><strong>No connection to your online store.</strong> Changes are saved in this browser only.</span></div>`
+    :`<div class="syncline"><span class="dot"></span><span>Connecting…</span></div>`;
+  return `<div class="pagehead"><h1>Setup</h1></div>
+  <div class="two"><div class="stack">
+    <section class="card"><h2>Shopify &amp; Etsy</h2>
+      <p class="hint">Your Etsy orders reach Shopify through your Etsy Integration app, so this brings in both. It only changes anything in Shopify when you press a button that says so.</p>
+      ${status}
+      <div class="setup-actions">
+        <button class="btn" data-act="syncNow" ${SY.busy?"disabled":""}>${connected?"Sync now":"Connect Shopify"}</button>
+        ${perm==="denied"?`<button class="btn ghost" data-act="managePerms">Turn Shopify access back on</button>`:""}
+      </div>
+      <a class="extlink" href="https://admin.shopify.com/store/1vw01b-1r?ui_locales=en-GB" target="_blank" rel="noopener">Open Shopify admin ↗</a> &nbsp; <a class="extlink" href="/check">Connection page</a>
+    </section>
+    <section class="card"><h2>Bring your orders across</h2>
+      <p class="hint">In your old app: Settings &gt; Export backup. Then choose that file here. Everything comes across: orders, quotes, costings, numbers and settings. It replaces what's in this app now.</p>
+      <div class="setup-actions"><button class="btn ghost" data-act="import">Choose backup file</button></div>
+      <div id="importConfirm"></div>
+    </section>
+    <section class="card"><h2>On your phone</h2>
+      <ol class="steps">
+        <li>Open this page's address in Chrome on your phone and sign in with your passcode.</li>
+        <li>iPhone (Safari): tap Share, then <strong>Add to Home Screen</strong>. Android (Chrome): tap ⋮, then <strong>Add to Home screen</strong>.</li>
+      </ol>
+    </section>
+  </div>
+  <div class="stack">
+    <section class="card"><h2>Where your orders are kept</h2>${where}<form method="post" action="/logout"><button class="btn ghost small">Sign out on this device</button></form></section>
+    ${syncCard(false)}
+  </div></div>`;
+}
+
+/* ---------- events ---------- */
+function setPath(o,path,val){const ks=path.split(".");let t=o;ks.slice(0,-1).forEach(k=>t=t[k]);t[ks.at(-1)]=val}
+const main=document.getElementById("main");
+main.addEventListener("input",e=>{
+  const el=e.target,o=cur();
+  if(el.id==="histSearch"){view.q=el.value;const pos=el.selectionStart;render();const s=document.getElementById("histSearch");s.focus();s.setSelectionRange(pos,pos);return}
+  if(el.dataset.sq){db.settings.quote={...DEFAULT_QUOTE,...(db.settings.quote||{}),[el.dataset.sq]:el.value};save();return}
+  if(el.dataset.sy){const k=el.dataset.sy;db.sync[k]=el.type==="checkbox"?el.checked:(k==="leadDays"?Math.max(0,Math.round(n(el.value))):el.value);save();return}
+  if(el.dataset.sysrc){db.sync.sources[el.dataset.sysrc]=el.checked;db.sync.lastPull=null;save();syncShopify(false);return}
+  if(el.dataset.lth){const x=LTH()[+el.dataset.i];if(!x)return;const k=el.dataset.lth;
+    x[k]=k==="name"?el.value:el.value;
+    if((k==="hidePrice"||k==="hideSize")&&n(x.hidePrice)>0&&n(x.hideSize)>0){x.rate=+(n(x.hidePrice)/n(x.hideSize)).toFixed(2);const ri=document.getElementById("lth-rate-"+el.dataset.i);if(ri)ri.value=x.rate}
+    save();return}
+  if(el.dataset.s){const s=db.settings,k=el.dataset.s;
+    if(k==="stages")s.stages=el.value.split("\n").map(x=>x.trim()).filter(Boolean);
+    else if(k==="channel"||k==="rounding"||k==="vat")s[k]=el.value;else s[k]=n(el.value);save();return}
+  if(el.dataset.bench){const x=db.orders.find(x=>x.id===el.dataset.bench);if(x){x.benchNote=el.value;save()}return}
+  if(el.dataset.runf){runSave({fields:runCfg().fields.map(x=>x[0]===el.dataset.runf?[x[0],el.checked]:x)});runRefresh(`[data-runf="${el.dataset.runf}"]`);return}
+  if(el.dataset.runst){const k=el.dataset.runst,st=runCfg().st.filter(x=>x!==k);if(el.checked)st.push(k);runSave({st});runRefresh(`[data-runst="${k}"]`);return}
+  if(el.id==="rsSearch"){view.rsq=el.value;const pos=el.selectionStart;render();const x=document.getElementById("rsSearch");x.focus();x.setSelectionRange(pos,pos);return}
+  if(el.id==="rsMade"){const x=rsFind(view.rsDone),t=document.getElementById("rsTo");if(x&&t)t.textContent=rsShelf(x)+Math.max(0,Math.round(n(el.value)));return}
+  if(el.dataset.rs){const x=rsFind(el.dataset.id);if(!x)return;const v=Math.round(n(el.value));
+    rsSet(x.id,{[el.dataset.rs]:v>0?v:null});
+    if(el.dataset.rs==="to"){const mk=[...main.querySelectorAll('[data-rs="n"]')].find(i=>i.dataset.id===x.id);if(mk)mk.value=rsMake(x)}
+    rsTotals();return}
+  if(el.dataset.rscfg){rsSave({[el.dataset.rscfg]:+el.value});runRefresh(`[data-rscfg="${el.dataset.rscfg}"]`);return}
+  if(view.page==="running"||view.page==="restock")return;
+  if(!o)return;
+  if(el.dataset.cq){const T=tgt(o);T.qty=Math.max(1,Math.round(n(el.value))||1);
+    const h=el.parentElement.querySelector(".hint");if(h)h.textContent=`item${T.qty===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.`;
+    if(o.example)o.example=false;save();updateTicket();return}
+  if(el.dataset.f){const p=el.dataset.f;
+    const v=el.type==="checkbox"?el.checked:(p==="qty"?Math.max(1,Math.round(n(el.value))||1):(p==="deposit"?n(el.value):el.value));
+    setPath(o,p,v);
+    if(p==="balancePaid")addLog(o,v?"Marked paid in full":"Paid in full unticked");
+    if(p==="item")document.getElementById("oTitle").textContent=el.value||"New order";
+    if(p==="customer.name")document.getElementById("oCust").textContent=el.value||"No customer yet";
+    const ml=document.getElementById("moneyList");if(ml)ml.innerHTML=moneyList(o);
+    if(p==="qty"){const qi=document.getElementById("f-qty");if(qi&&qi!==el)qi.value=o.qty;if(view.tab==="costing"){const h=el.parentElement.querySelector(".hint");if(h)h.textContent=`item${o.qty===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.`;updateTicket()}}
+    if(o.example){o.example=false}
+    save();return}
+  if(el.dataset.c){const k=el.dataset.c,c=tgt(o).costing;
+    if(k==="channel"){c.channel=el.value;const ch=CHANNELS[el.value];c.feePct=ch.pct;c.feeFix=ch.fix;
+      document.getElementById("c-feePct").value=ch.pct;document.getElementById("c-feeFix").value=ch.fix}
+    else if(k==="leatherRate"){
+      // Pieces still on the old job price follow the new one; pieces you priced differently keep theirs
+      const old=n(c.leatherRate),oldId=c.leatherId||"";c.leatherRate=el.value;
+      const jx=lthById(oldId);if(oldId&&(!jx||n(jx.rate)!==n(el.value))){c.leatherId="";const js=document.getElementById("c-leatherId");if(js)js.value=""}
+      c.leather.forEach((row,i)=>{if((row[5]||"")===oldId&&(n(row[4])===old||row[4]===""||row[4]==null)){row[4]=el.value;if(!c.leatherId&&row[5]){row[5]="";const s=main.querySelector(`[data-lrow="${i}"]`);if(s)s.value=""}const inp=main.querySelector(`[data-row="leather"][data-i="${i}"][data-j="4"]`);if(inp)inp.value=el.value}})}
+    else c[k]=(k==="rounding"||k==="vat")?el.value:el.value;
+    save();updateTicket();return}
+  if(el.dataset.exs){const x=(o.extras||[])[+el.dataset.i];if(!x)return;exEnsure(o,x).spec[el.dataset.exs]=el.value;
+    const qt=document.getElementById("quoteText");if(qt&&!o.quoteMsg)qt.value=quoteText(o);
+    if(o.example)o.example=false;save();return}
+  if(el.dataset.ex){const x=(o.extras||[])[+el.dataset.i];if(!x)return;const k=el.dataset.ex;
+    x[k]=k==="desc"?el.value:k==="qty"?Math.max(1,Math.round(n(el.value))||1):el.value;
+    const et=document.getElementById("exTot");if(et)et.textContent=extrasTot(o);
+    const qt=document.getElementById("quoteText");if(qt&&!o.quoteMsg)qt.value=quoteText(o);
+    const ml=document.getElementById("moneyList");if(ml)ml.innerHTML=moneyList(o);
+    if(o.example)o.example=false;save();return}
+  if(el.dataset.lsel){const c=tgt(o).costing,x=lthById(el.value);ensureLeather(c);
+    const oldId=c.leatherId||"",old=n(c.leatherRate);c.leatherId=x?x.id:"";
+    if(x){const rate=String(n(x.rate));
+      // Pieces following the job leather move to the new one; pieces set to a different leather keep theirs
+      c.leather.forEach(row=>{if((row[5]||"")===oldId&&(oldId||n(row[4])===old||row[4]===""||row[4]==null)){row[4]=rate;row[5]=x.id}});
+      c.leatherRate=rate;if(n(x.hideSize))c.hideSize=x.hideSize;c.hidePrice=n(x.hidePrice)?x.hidePrice:"";
+      if(tgt(o)===o&&o.spec&&!o.spec.leather&&x.name)o.spec.leather=x.name;
+      addLog(o,`Leather set to ${x.name||"unnamed leather"} (${gbp(n(x.rate))}/sq ft)`)}
+    save();render();return}
+  if(el.dataset.lrow!=null){const c=tgt(o).costing,i=+el.dataset.lrow,row=c.leather[i];if(!row)return;const x=lthById(el.value);
+    row[5]=x?x.id:"";if(x){row[4]=String(n(x.rate));const inp=main.querySelector(`[data-row="leather"][data-i="${i}"][data-j="4"]`);if(inp)inp.value=row[4]}
+    save();updateTicket();return}
+  if(el.dataset.row){const c=tgt(o).costing,j=+el.dataset.j,i=+el.dataset.i,row=c[el.dataset.row][i];row[j]=el.value;
+    // Typing your own price breaks the link to a saved leather
+    if(el.dataset.row==="leather"&&j===4&&row[5]){const x=lthById(row[5]);if(!x||n(x.rate)!==n(el.value)){row[5]="";const s=main.querySelector(`[data-lrow="${i}"]`);if(s)s.value=""}}
+    save();updateTicket();return}
+});
+main.addEventListener("change",e=>{
+  if(e.target.dataset.runstatus){const x=db.orders.find(x=>x.id===e.target.dataset.runstatus),y=window.scrollY;if(x)setStatus(x,e.target.value);window.scrollTo(0,y);return}
+  if(e.target.id==="statusSel"){const o=cur(),v=e.target.value;setStatus(o,v);}
+});
+document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(etsyImp){etsyImp=null;etsyModalRender();return}if(pushOpen&&!PUSH.busy){pushOpen=null;pushModalRender()}});
+main.addEventListener("keydown",e=>{
+  if(e.key==="Enter"&&e.target.id==="logNote"){e.preventDefault();act("addNote",e.target)}
+  if(e.key==="Enter"&&e.target.matches("tr[data-act]"))act("open",e.target);
+});
+document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(b)act(b.dataset.act,b)});
+
+function runRefresh(sel){const y=window.scrollY;render();window.scrollTo(0,y);main.querySelector(sel)?.focus({preventScroll:true})}
+function setStatus(o,v){
+  if(o.status===v)return;const wasOpen=isActive(o);o.status=v;addLog(o,"Status: "+STATUS[v]);
+  if(!isActive(o)&&!o.completed)o.completed=today();
+  if(isActive(o))o.completed="";
+  save();
+  if(wasOpen&&!isActive(o))toast(`${o.num} moved to history`);
+  if(!wasOpen&&isActive(o))toast(`${o.num} is active again`);
+  render();
+}
+let armedDelete=null;
+function act(a,b){
+  const o=cur();
+  switch(a){
+    case "nav":go({page:b.dataset.page,from:""});break;
+    case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
+    case "rsCheck":loadStock(true);break;
+    case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
+    case "rsSkip":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{n:null,off:rsLow(x)?true:null});rsDraw();toast("Taken off your restock list");break}
+    case "rsUnskip":rsSet(b.dataset.id,{off:null});rsDraw();toast("It will be flagged again when it's low");break;
+    case "rsDone":view.rsDone=b.dataset.id;rsDraw();document.getElementById("rsMade")?.focus({preventScroll:true});document.querySelector(".rsok")?.scrollIntoView({block:"center"});break;
+    case "rsCancel":view.rsDone=null;rsDraw();break;
+    case "rsAdd":rsAdd(rsFind(view.rsDone),Math.round(n(document.getElementById("rsMade")?.value)));break;
+    case "rsCopy":{const L=rsShown();try{navigator.clipboard.writeText(L.map(x=>`${rsMake(x)} × ${rsName(x)}`).join("\n")).then(()=>toast("List copied"),()=>toast("Couldn't copy the list."))}catch(_){toast("Couldn't copy the list.")}break}
+    case "runSet":view.runSet=!view.runSet;render();break;
+    case "runField":{const f=runCfg().fields,i=+b.dataset.i,j=i+ +b.dataset.d;if(j<0||j>=f.length)break;f.splice(j,0,f.splice(i,1)[0]);runSave({fields:f});runRefresh(`[data-act="runField"][data-i="${j}"][data-d="${b.dataset.d}"]`);break}
+    case "runMove":runMove(b.dataset.id,+b.dataset.d);break;
+    case "runReset":runSave({order:[]});render();toast("Sorted by due date");break;
+    case "runGo":document.getElementById("js-"+b.dataset.id)?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth",block:"start"});break;
+    case "runTick":{const x=db.orders.find(x=>x.id===b.dataset.id);if(!x)break;const k=b.dataset.k,t=x.ticks=x.ticks||{};if(t[k])delete t[k];else t[k]=true;b.setAttribute("aria-pressed",!!t[k]);save();break}
+    case "runCopy":{const x=db.orders.find(x=>x.id===b.dataset.id);if(!x)break;const s=runLines(x,"ship").join("\n");
+      try{navigator.clipboard.writeText(s).then(()=>toast("Address copied"),()=>toast("Couldn't copy. Select the address instead."))}catch(_){toast("Couldn't copy. Select the address instead.")}break}
+    case "runPdf":{let by;try{by=buildRunPdf()}catch(e){console.error(e);toast("Couldn't build the PDF: "+e.message);break}
+      saveFile(`Running order ${today()}.pdf`,new Blob([by],{type:"application/pdf"}),"Running order saved");break}
+    case "new":{const no=newOrder();db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",ci:-1});setTimeout(()=>document.getElementById("f-customer.name")?.focus(),30);break}
+    case "open":go({page:"order",id:b.dataset.id,tab:b.dataset.tab||"info",from:b.dataset.from||"",ci:-1});break;
+    case "newQuote":{const no=newOrder();no.status="enquiry";db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",from:"quotes",ci:-1});toast("New quote started. Fill in the Info and Costing tabs, then Save PDF on the Quote tab.");break}
+    case "qfilter":view.qf=b.dataset.f;render();break;
+    case "filter":view.filter=b.dataset.f;render();break;
+    case "tab":view.tab=b.dataset.tab;if(view.tab!=="costing")view.ci=-1;render();break;
+    case "costItem":view.ci=+b.dataset.i;render();break;
+    case "costExtra":go({tab:"costing",ci:+b.dataset.i});break;
+    case "complete":setStatus(o,"completed");break;
+    case "reopen":setStatus(o,"making");break;
+    case "markQuoted":setStatus(o,"quoted");break;
+    case "etsyOpen":etsyImp={step:"paste",text:"",f:{}};etsyModalRender();break;
+    case "etsyCancel":etsyImp=null;etsyModalRender();break;
+    case "etsyManual":etsyImp.text=document.getElementById("ey-text")?.value||"";etsyImp.f={qty:1,postage:"",due:addDaysFrom(today(),n(db.sync.leadDays)||7)};etsyImp.parsed=false;etsyImp.step="form";etsyModalRender();break;
+    case "etsyParse":{const t=document.getElementById("ey-text")?.value||"";if(!t.trim()){toast("Paste the Etsy order first");break}
+      etsyImp.text=t;etsyImp.f=Object.assign(parseEtsy(t),{due:addDaysFrom(today(),n(db.sync.leadDays)||7)});etsyImp.parsed=true;etsyImp.step="form";etsyModalRender();break}
+    case "etsyBack":etsyCollect();etsyImp.step="paste";etsyModalRender();break;
+    case "etsyAdd":etsyAdd();break;
+    case "convertOpen":convOpen=o.id;render();document.getElementById("cv-deposit")?.focus();break;
+    case "convertCancel":convOpen=null;render();break;
+    case "convertQuote":{const push=document.getElementById("convPush")?.checked;convOpen=null;
+      addLog(o,"Quote accepted and turned into an order");
+      setStatus(o,o.balancePaid?"making":n(o.deposit)>0?"deposit":"making");
+      toast(`${o.num} is now an active order`);go({tab:"info"});
+      if(push){pushOpen=o.id;pushModalRender()}break}
+    case "pushOpen":pushOpen=o.id;pushModalRender();setTimeout(()=>document.getElementById("pushTick")?.focus(),30);break;
+    case "pushCancel":if(PUSH.busy)break;pushOpen=null;pushModalRender();break;
+    case "pushShip":o.ship=b.checked;save();break;
+    case "pushTick":{const y=document.getElementById("pushYes");if(y&&!PUSH.busy)y.disabled=!b.checked;break}
+    case "pushGo":case "pushRetry":{const tk=document.getElementById("pushTick");if(tk&&!tk.checked)break;pushShopify(o);break}
+    case "quoteAccepted":setStatus(o,n(o.deposit)>0?"deposit":"making");toast(`${o.num} accepted and moved to Active orders`);break;
+    case "quoteDeclined":setStatus(o,"cancelled");break;
+    case "addNote":{const i=document.getElementById("logNote");if(i.value.trim()){addLog(o,i.value.trim());save();render();document.getElementById("logNote").focus()}break}
+    case "addRow":{const l=b.dataset.list,c=tgt(o).costing;
+      c[l].push(l==="leather"?["",0,0,1,c.leatherRate!=null&&c.leatherRate!==""?n(c.leatherRate):(db.settings.hideSize?+(db.settings.hidePrice/db.settings.hideSize).toFixed(2):10),c.leatherId||""]:l==="mat"?["",1,0]:["",0]);
+      save();render();const ins=main.querySelectorAll(`[data-row="${l}"][data-j="0"]`);ins[ins.length-1]?.focus();break}
+    case "addExtra":{(o.extras=o.extras||[]).push(exEnsure(o,{desc:"",qty:1,price:""}));addLog(o,"Extra item added");save();render();
+      const ins=main.querySelectorAll('[data-ex="desc"]');ins[ins.length-1]?.focus();break}
+    case "delExtra":{const x=o.extras.splice(+b.dataset.i,1)[0];view.ci=-1;if(x&&exOn(x))addLog(o,`Removed ${x.desc||"extra item"}`);save();render();break}
+    case "delRow":tgt(o).costing[b.dataset.list].splice(+b.dataset.i,1);save();render();break;
+    case "addLeather":{LTH().push({id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:"",rate:"",hideSize:n(db.settings.hideSize)||"",hidePrice:""});save();render();
+      const ins=main.querySelectorAll('[data-lth="name"]');ins[ins.length-1]?.focus();break}
+    case "delLeather":{LTH().splice(+b.dataset.i,1);save();render();toast("Leather removed. Orders already costed keep their prices.");break}
+    case "rateFromHide":{const c=tgt(o).costing,hp=n(c.hidePrice),hs=n(c.hideSize);
+      if(!hp||!hs){toast("Enter the hide price and its size in sq ft first");break}
+      const el=document.getElementById("c-leatherRate");el.value=(hp/hs).toFixed(2);el.dispatchEvent(new Event("input",{bubbles:true}));
+      toast(`Leather set to ${gbp(hp/hs)} per sq ft`);break}
+    case "useSuggested":{const T=tgt(o),s=compute(T.costing,"").suggested;if(isFinite(s)){T.price=s.toFixed(2);addLog(o,T===o?`Agreed price set to ${gbp(s)}`:`Agreed price for ${T.desc||"extra item"} set to ${gbp(s)}`);save();updateTicket();toast("Agreed price updated")}break}
+    case "syncNow":syncShopify(true);break;
+    case "managePerms":(async()=>{try{const pm=await claude.use("permissions");if(pm){await pm.manage();await shopifyPerm();safeRender()}}catch(_){toast("Check the connection page in Setup.")}})();break;
+    case "pdfSave":pdfAction(o);break;
+    case "copyQuote":{const t=document.getElementById("quoteText");copy(t.value,t);break}
+    case "rebuildQuote":o.quoteMsg="";save();document.getElementById("quoteText").value=quoteText(o);break;
+    case "delete":
+      if(armedDelete!==o.id){armedDelete=o.id;b.classList.add("armed");b.textContent="Click again to delete";setTimeout(()=>{if(armedDelete===o.id){armedDelete=null;b.classList.remove("armed");b.textContent=`Delete ${o.num}`}},4000)}
+      else{if(o.shopify&&!db.sync.dismissed.includes(o.shopify.id))db.sync.dismissed.push(o.shopify.id);db.orders=db.orders.filter(x=>x.id!==o.id);armedDelete=null;save();toast(`${o.num} deleted`);go({page:"active"})}
+      break;
+    case "clearEx":db.orders=db.orders.filter(x=>!x.example);save();render();toast("Examples cleared");break;
+    case "export":exportBackup();break;
+    case "import":document.getElementById("importFile").click();break;
+    case "lbImport":document.getElementById("lbFile").click();break;
+    case "lbCancel":lbPending=null;lbRender();break;
+    case "lbApply":lbApply();break;
+    case "confirmImport":if(pendingImport){const keepSync=db.sync;db=pendingImport;delete db.exportedAt;db.orders=db.orders.filter(o=>!o.example);
+      normalise();db.sync.lastPull=null;if(keepSync&&keepSync.last)db.sync.last=keepSync.last;
+      pendingImport=null;saveNow();go({page:"active"});toast(`Imported ${db.orders.length} orders`);syncShopify(false)}break;
+    case "cancelImport":pendingImport=null;document.getElementById("importConfirm").innerHTML="";break;
+  }
+}
+function copy(text,ta){
+  const fb=()=>{ta.select();try{document.execCommand("copy");toast("Quote copied")}catch(_){toast("Select the text and press Ctrl+C")}};
+  try{navigator.clipboard.writeText(text).then(()=>toast("Quote copied"),fb)}catch(_){fb()}
+}
+async function exportBackup(){
+  const copy={...db,exportedAt:new Date().toISOString()};
+  const ok=await saveFile(`LW-orders-backup-${today()}.json`,JSON.stringify(copy,null,1),"Backup saved");
+  if(ok){db.lastBackup=today();save();if(view.page==="settings")render()}
+}
+let pendingImport=null;
+document.getElementById("importFile").addEventListener("change",e=>{
+  const file=e.target.files[0];e.target.value="";if(!file)return;
+  const r=new FileReader();r.onload=()=>{
+    try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.orders))throw 0;pendingImport=d;
+      document.getElementById("importConfirm").innerHTML=`<div class="banner" style="margin:12px 0 0"><span>${db.orders.length?`Replace your ${db.orders.length} current orders with the ${d.orders.filter(o=>!o.example).length} in this backup?`:`Import the ${d.orders.filter(o=>!o.example).length} orders in this backup?`}</span><span style="display:flex;gap:6px"><button class="btn small" data-act="confirmImport">${db.orders.length?"Replace":"Import"}</button><button class="btn small ghost" data-act="cancelImport">Cancel</button></span></div>`}
+    catch(_){toast("That file isn't an LW Orders backup")}
+  };r.readAsText(file);
+});
+/* LightBurn import: reads a .lbrn / .lbrn2 template and turns the cut pieces into leather rows */
+const LB={
+  // 2D affine maths. LightBurn's XForm is "a b c d e f": x'=a*x+c*y+e, y'=b*x+d*y+f
+  mul(m,k){return[m[0]*k[0]+m[2]*k[1],m[1]*k[0]+m[3]*k[1],m[0]*k[2]+m[2]*k[3],m[1]*k[2]+m[3]*k[3],m[0]*k[4]+m[2]*k[5]+m[4],m[1]*k[4]+m[3]*k[5]+m[5]]},
+  ap(m,p){return[m[0]*p[0]+m[2]*p[1]+m[4],m[1]*p[0]+m[3]*p[1]+m[5]]},
+  kids(el,tag){return Array.from(el.children).filter(c=>c.tagName===tag)},
+  num(v){const x=parseFloat(v);return isFinite(x)?x:0},
+  // .lbrn2 compact vertex list: V10 20c0x12c0y20c1x8c1y20V...
+  parseVerts2(s){const out=[];
+    for(const chunk of s.split("V").slice(1)){
+      const m=chunk.match(/^\s*(-?[\d.eE+-]+)\s+(-?[\d.eE+-]+)(.*)$/);if(!m)continue;
+      const v={x:+m[1],y:+m[2]};const rest=m[3]||"";
+      const g=k=>{const r=rest.match(new RegExp(k+"(-?[\\d.eE+-]+)"));return r?+r[1]:null};
+      const c0x=g("c0x"),c0y=g("c0y"),c1x=g("c1x"),c1y=g("c1y");
+      if(c0x!=null&&c0y!=null)v.c0=[c0x,c0y];if(c1x!=null&&c1y!=null)v.c1=[c1x,c1y];
+      out.push(v)}
+    return out},
+  parsePrims2(s,nv){s=(s||"").trim();
+    if(/^LineClosed/i.test(s)){const p=[];for(let i=0;i<nv;i++)p.push(["L",i,(i+1)%nv]);return p}
+    if(/^LineOpen/i.test(s)){const p=[];for(let i=0;i<nv-1;i++)p.push(["L",i,i+1]);return p}
+    const p=[];const re=/([LB])\s*(\d+)\s+(\d+)/g;let m;while((m=re.exec(s)))p.push([m[1],+m[2],+m[3]]);return p},
+  // older .lbrn: <Vert x y><c0 x y/><c1 x y/></Vert> and <Prim type="0|1" p0 p1/>
+  parseVerts1(el){return LB.kids(el,"Vert").map(v=>{const o={x:LB.num(v.getAttribute("x")),y:LB.num(v.getAttribute("y"))};
+    for(const k of["c0","c1"]){const c=LB.kids(v,k)[0];if(c&&c.getAttribute("x")!=null&&c.getAttribute("y")!=null)o[k]=[LB.num(c.getAttribute("x")),LB.num(c.getAttribute("y"))]}return o})},
+  parsePrims1(el){return LB.kids(el,"Prim").map(p=>[p.getAttribute("type")==="1"?"B":"L",+p.getAttribute("p0"),+p.getAttribute("p1")])},
+  // Turn verts + prims into polylines (bezier curves sampled), split into closed / open contours
+  contours(verts,prims){
+    const pt=i=>[verts[i].x,verts[i].y];const segs=[];
+    for(const[t,a,b]of prims){if(!verts[a]||!verts[b])continue;
+      if(t==="B"&&(verts[a].c0||verts[b].c1)){const p0=pt(a),p1=verts[a].c0||p0,p2=verts[b].c1||pt(b),p3=pt(b),s=[];
+        for(let k=0;k<=16;k++){const u=k/16,v=1-u;s.push([v*v*v*p0[0]+3*v*v*u*p1[0]+3*v*u*u*p2[0]+u*u*u*p3[0],v*v*v*p0[1]+3*v*v*u*p1[1]+3*v*u*u*p2[1]+u*u*u*p3[1]])}
+        segs.push({a,b,pts:s})}
+      else segs.push({a,b,pts:[pt(a),pt(b)]})}
+    const out=[];let curC=null;
+    const near=(p,q)=>Math.abs(p[0]-q[0])<.01&&Math.abs(p[1]-q[1])<.01;
+    const finish=()=>{if(!curC)return;const p=curC.pts;curC.closed=curC.start===curC.end||p.length>2&&near(p[0],p[p.length-1]);out.push(curC);curC=null};
+    for(const s of segs){
+      if(curC&&(curC.end===s.a||near(curC.pts[curC.pts.length-1],s.pts[0]))){curC.pts.push(...s.pts.slice(1));curC.end=s.b}
+      else{finish();curC={start:s.a,end:s.b,pts:s.pts.slice()}}
+      if(curC.start===curC.end)finish()}
+    finish();return out},
+  // Walk the shape tree, collecting contours in world mm with their layer
+  read(text){
+    const doc=new DOMParser().parseFromString(text,"application/xml");
+    const root=doc.documentElement;
+    if(!root||root.tagName!=="LightBurnProject")throw new Error("That doesn't look like a LightBurn file (.lbrn or .lbrn2)");
+    const layers={};
+    for(const cs of LB.kids(root,"CutSetting")){const idx=LB.kids(cs,"index")[0],nm=LB.kids(cs,"name")[0];
+      const i=idx?+idx.getAttribute("Value"):0;layers[i]={index:i,name:nm?nm.getAttribute("Value"):"Layer "+i,type:cs.getAttribute("type")||"Cut"}}
+    const vCache={},pCache={},shapes=[];let skipped=0;
+    const walk=(el,parent)=>{
+      for(const s of LB.kids(el,"Shape")){
+        const xf=LB.kids(s,"XForm")[0];const own=xf?xf.textContent.trim().split(/\s+/).map(Number):[1,0,0,1,0,0];
+        const m=LB.mul(parent,own.length===6&&own.every(isFinite)?own:[1,0,0,1,0,0]);
+        const type=s.getAttribute("Type"),ci=+(s.getAttribute("CutIndex")||0);
+        const add=(cs)=>cs.forEach(c=>shapes.push({layer:ci,closed:c.closed,pts:c.pts.map(p=>LB.ap(m,p))}));
+        if(type==="Group"){const ch=LB.kids(s,"Children")[0];if(ch)walk(ch,m);continue}
+        if(type==="Rect"){const w=LB.num(s.getAttribute("W")),h=LB.num(s.getAttribute("H")),r=Math.min(LB.num(s.getAttribute("Cr")),w/2,h/2);
+          const pts=[];if(r>0){const cs=[[w/2-r,h/2-r,0],[-w/2+r,h/2-r,90],[-w/2+r,-h/2+r,180],[w/2-r,-h/2+r,270]];
+            for(const[cx,cy,a0]of cs)for(let k=0;k<=6;k++){const a=(a0+k*15)*Math.PI/180;pts.push([cx+r*Math.cos(a),cy+r*Math.sin(a)])}}
+          else pts.push([w/2,h/2],[-w/2,h/2],[-w/2,-h/2],[w/2,-h/2]);
+          pts.push(pts[0]);add([{closed:true,pts}]);continue}
+        if(type==="Ellipse"){const rx=LB.num(s.getAttribute("Rx")),ry=LB.num(s.getAttribute("Ry")),pts=[];
+          for(let k=0;k<=48;k++){const a=k/48*2*Math.PI;pts.push([rx*Math.cos(a),ry*Math.sin(a)])}add([{closed:true,pts}]);continue}
+        if(type==="Polygon"){const nn=Math.max(3,+(s.getAttribute("N")||6)),rx=LB.num(s.getAttribute("Rx")||s.getAttribute("R")),ry=LB.num(s.getAttribute("Ry")||s.getAttribute("Rx")||s.getAttribute("R")),pts=[];
+          if(rx>0){for(let k=0;k<=nn;k++){const a=k/nn*2*Math.PI-Math.PI/2;pts.push([rx*Math.cos(a),ry*Math.sin(a)])}add([{closed:true,pts}]);continue}}
+        if(type==="Path"||type==="Polygon"||type==="Line"){
+          const vl=LB.kids(s,"VertList")[0],pl=LB.kids(s,"PrimList")[0];
+          const vid=s.getAttribute("VertID"),pid=s.getAttribute("PrimID");
+          let verts=null,prims=null;
+          if(vl){verts=LB.kids(vl,"Vert").length?LB.parseVerts1(vl):LB.parseVerts2(vl.textContent);if(vid!=null)vCache[vid]=verts}else if(vid!=null)verts=vCache[vid];
+          if(verts){if(pl){prims=LB.kids(pl,"Prim").length?LB.parsePrims1(pl):LB.parsePrims2(pl.textContent,verts.length);if(pid!=null)pCache[pid]=prims}else if(pid!=null)prims=pCache[pid]}
+          if(verts&&!prims)prims=LB.parsePrims2("LineOpen",verts.length);
+          if(verts&&prims){add(LB.contours(verts,prims));continue}}
+        skipped++}};
+    walk(root,[1,0,0,1,0,0]);
+    LB.joinOpen(shapes);
+    shapes.forEach(s=>{if(!layers[s.layer])layers[s.layer]={index:s.layer,name:"Layer "+s.layer,type:"Cut"}});
+    const used=[...new Set(shapes.map(s=>s.layer))].sort((a,b)=>a-b).map(i=>layers[i]);
+    if(!shapes.length)throw new Error("No shapes found in that file");
+    return{shapes,layers:used,skipped}},
+  // Outlines drawn as separate lines and corners (e.g. after Break Apart) are joined end to end into one closed outline.
+  // Also copes with a line that overlaps its neighbour instead of meeting it exactly at the end.
+  joinOpen(shapes,tol=0.5){
+    const d=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
+    const onSeg=(p,a,b)=>{const dx=b[0]-a[0],dy=b[1]-a[1],L=dx*dx+dy*dy;if(L<1e-12)return null;
+      const t=Math.max(0,Math.min(1,((p[0]-a[0])*dx+(p[1]-a[1])*dy)/L)),q=[a[0]+t*dx,a[1]+t*dy];return d(p,q)<=tol?q:null};
+    const byLayer={};
+    shapes.forEach(s=>{if(!s.closed&&s.pts.length>1)(byLayer[s.layer]=byLayer[s.layer]||[]).push(s)});
+    for(const layer in byLayer){
+      const open=byLayer[layer],used=new Set();
+      for(const first of open){
+        if(used.has(first))continue;used.add(first);
+        let ch=first.pts.slice();const parts=[first];
+        const grow=(atEnd)=>{let best=null,bd=tol,rev=false;
+          const pt=atEnd?ch[ch.length-1]:ch[0];
+          for(const s of open){if(used.has(s))continue;
+            const a=d(pt,s.pts[0]),b=d(pt,s.pts[s.pts.length-1]);
+            if(a<=bd){best=s;bd=a;rev=!atEnd}if(b<=bd){best=s;bd=b;rev=atEnd}}
+          if(!best)return false;used.add(best);parts.push(best);
+          const add=rev?best.pts.slice().reverse():best.pts.slice();
+          ch=atEnd?ch.concat(add.slice(1)):add.slice(0,-1).concat(ch);return true};
+        while(grow(true)){}while(grow(false)){}
+        if(parts.length<2)continue;
+        let poly=null;
+        if(ch.length>3&&d(ch[0],ch[ch.length-1])<=tol)poly=ch.slice(0,-1);
+        else{const end=ch[ch.length-1],start=ch[0];
+          for(let k=0;k<ch.length-3&&!poly;k++){const q=onSeg(end,ch[k],ch[k+1]);if(q)poly=[q,...ch.slice(k+1,-1)]}
+          for(let k=ch.length-2;k>=2&&!poly;k--){const q=onSeg(start,ch[k],ch[k+1]);if(q)poly=[...ch.slice(1,k+1),q]}}
+        if(poly&&poly.length>2&&LB.area(poly)>1){parts.forEach(p=>p.joined=true);shapes.push({layer:+layer,closed:true,pts:poly.concat([poly[0]]),joined:true})}
+        else parts.slice(1).forEach(p=>used.delete(p));
+      }
+    }
+  },
+  area(p){let a=0;for(let i=0,j=p.length-1;i<p.length;j=i++)a+=(p[j][0]+p[i][0])*(p[j][1]-p[i][1]);return Math.abs(a/2)},
+  inside(pt,p){let c=false;for(let i=0,j=p.length-1;i<p.length;j=i++){const[xi,yi]=p[i],[xj,yj]=p[j];
+    if((yi>pt[1])!==(yj>pt[1])&&pt[0]<(xj-xi)*(pt[1]-yi)/(yj-yi)+xi)c=!c}return c},
+  bbox(p){let a=1e18,b=1e18,c=-1e18,d=-1e18;for(const[x,y]of p){if(x<a)a=x;if(y<b)b=y;if(x>c)c=x;if(y>d)d=y}return[a,b,c,d]},
+  // Smallest rectangle the piece fits in, at any angle (so rotated pieces aren't over-counted)
+  minRect(p){
+    const pts=p.slice().sort((a,b)=>a[0]-b[0]||a[1]-b[1]);const cr=(o,a,b)=>(a[0]-o[0])*(b[1]-o[1])-(a[1]-o[1])*(b[0]-o[0]);
+    const lo=[],up=[];for(const q of pts){while(lo.length>1&&cr(lo[lo.length-2],lo[lo.length-1],q)<=0)lo.pop();lo.push(q)}
+    for(const q of pts.slice().reverse()){while(up.length>1&&cr(up[up.length-2],up[up.length-1],q)<=0)up.pop();up.push(q)}
+    const h=lo.slice(0,-1).concat(up.slice(0,-1));
+    const bb=LB.bbox(p);let best={w:bb[2]-bb[0],h:bb[3]-bb[1]};best.a=best.w*best.h;
+    for(let i=0;i<h.length;i++){const q=h[(i+1)%h.length],dx=q[0]-h[i][0],dy=q[1]-h[i][1],L=Math.hypot(dx,dy);if(L<1e-9)continue;
+      const ux=dx/L,uy=dy/L;let a=1e18,b=1e18,c=-1e18,d=-1e18;
+      for(const[x,y]of h){const s=x*ux+y*uy,t=-x*uy+y*ux;if(s<a)a=s;if(s>c)c=s;if(t<b)b=t;if(t>d)d=t}
+      const ar=(c-a)*(d-b);if(ar<best.a-1e-6)best={w:c-a,h:d-b,a:ar}}
+    return{len:Math.max(best.w,best.h),wid:Math.min(best.w,best.h)}},
+  // Outer outlines on the chosen layers are pieces; anything inside them (holes, stitch lines, slots) isn't
+  pieces(data,on){
+    const cl=data.shapes.filter(s=>s.closed&&on.has(s.layer)&&s.pts.length>2).map(s=>({...s,bb:LB.bbox(s.pts),ar:LB.area(s.pts)})).filter(s=>s.ar>1);
+    cl.sort((a,b)=>b.ar-a.ar);
+    const keep=[];let dupes=0;
+    for(const s of cl){
+      const dup=keep.find(k=>Math.abs(k.ar-s.ar)<k.ar*.002+.5&&k.bb.every((v,i)=>Math.abs(v-s.bb[i])<.2));
+      if(dup){dupes++;continue}
+      const inner=keep.some(k=>s.bb[0]>=k.bb[0]-.01&&s.bb[1]>=k.bb[1]-.01&&s.bb[2]<=k.bb[2]+.01&&s.bb[3]<=k.bb[3]+.01&&LB.inside(s.pts[0],k.pts));
+      if(!inner)keep.push(s)}
+    keep.forEach(s=>{const r=LB.minRect(s.pts);s.len=r.len;s.wid=r.wid});
+    // Reading order: top to bottom, left to right (LightBurn's Y goes up)
+    keep.sort((a,b)=>Math.abs(b.bb[3]-a.bb[3])>10?b.bb[3]-a.bb[3]:a.bb[0]-b.bb[0]);
+    return{pieces:keep,dupes}},
+  // Same-size pieces become one row with a count
+  rows(pieces,mode){
+    const rows=[];
+    pieces.forEach((p,i)=>{const L=+(p.len/10).toFixed(1),W=+(mode==="shape"?p.ar/p.len/10:p.wid/10).toFixed(1);
+      const r=rows.find(r=>Math.abs(r.L-L)<.15&&Math.abs(r.W-W)<.15);
+      if(r){r.no++;r.ids.push(i+1)}else rows.push({L,W,no:1,ids:[i+1],ar:p.ar})});
+    return rows}
+};
+let lbPending=null;
+function lbOpen(file){
+  const r=new FileReader();
+  r.onload=()=>{try{const data=LB.read(r.result);
+      // Start with cut (line) layers ticked; fill, image and tool layers usually aren't cut outlines
+      const on=new Set(data.layers.filter(l=>!/scan|image|tool/i.test(l.type)).map(l=>l.index));
+      if(!on.size)data.layers.forEach(l=>on.add(l.index));
+      lbPending={file:file.name.replace(/\.lbrn2?$/i,""),data,on,mode:"rect",replace:null};lbRender()}
+    catch(err){toast(err.message||"Couldn't read that LightBurn file")}};
+  r.onerror=()=>toast("Couldn't open that file");
+  r.readAsText(file)}
+function lbRender(){
+  const P=lbPending;let box=document.getElementById("lbModal");
+  if(!P){if(box)box.remove();return}
+  const o=cur();if(!o){lbPending=null;if(box)box.remove();return}
+  if(!box){box=document.createElement("div");box.id="lbModal";box.className="lb-wrap";document.body.appendChild(box)}
+  const{pieces,dupes}=LB.pieces(P.data,P.on),rows=LB.rows(pieces,P.mode);
+  const c=tgt(o).costing;if(P.replace==null)P.replace=!c.leather.some(r=>n(r[1])*n(r[2])>0);
+  // Preview drawing
+  const all=P.data.shapes.filter(s=>P.on.has(s.layer));const bb=LB.bbox((all.length?all:P.data.shapes).flatMap(s=>s.pts));
+  const pad=Math.max(bb[2]-bb[0],bb[3]-bb[1])*.04+2,vw=bb[2]-bb[0]+pad*2,vh=bb[3]-bb[1]+pad*2;
+  const X=x=>(x-bb[0]+pad).toFixed(2),Y=y=>(bb[3]-y+pad).toFixed(2);
+  const path=p=>"M"+p.map(q=>X(q[0])+" "+Y(q[1])).join("L");
+  const fs=(Math.max(vw,vh)/28).toFixed(1);
+  const svg=`<svg viewBox="0 0 ${vw.toFixed(2)} ${vh.toFixed(2)}" role="img" aria-label="Preview of ${esc(P.file)}">
+    ${P.data.shapes.filter(s=>!P.on.has(s.layer)).map(s=>`<path d="${path(s.pts)}${s.closed?"Z":""}" class="lb-off"/>`).join("")}
+    ${all.map(s=>`<path d="${path(s.pts)}${s.closed?"Z":""}" class="lb-in"/>`).join("")}
+    ${pieces.map(p=>`<path d="${path(p.pts)}Z" class="lb-pc"/>`).join("")}
+    ${pieces.map((p,i)=>`<text x="${X((p.bb[0]+p.bb[2])/2)}" y="${Y((p.bb[1]+p.bb[3])/2)}" font-size="${fs}" class="lb-num">${i+1}</text>`).join("")}</svg>`;
+  const tot=rows.reduce((a,r)=>a+r.L*r.W*r.no,0)/SQCM,shapeTot=pieces.reduce((a,p)=>a+p.ar,0)/100/SQCM,rectTot=pieces.reduce((a,p)=>a+p.len*p.wid,0)/100/SQCM;
+  box.innerHTML=`<div class="lb-card" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
+    <div class="lb-head"><h2 id="lbTitle">Import from LightBurn</h2><button class="x" data-act="lbCancel" aria-label="Close">×</button></div>
+    <p class="hint" style="margin:0 0 10px"><strong>${esc(P.file)}</strong> · one item's pieces. Inner shapes such as stitch holes, slots and engraving are left out.</p>
+    <div class="lb-body">
+      <div class="lb-prev">${svg}</div>
+      <div class="lb-side">
+        ${P.data.layers.length>1?`<div class="lb-sec"><label>Layers to count</label>${P.data.layers.map(l=>`<label class="lb-chk"><input type="checkbox" data-lblayer="${l.index}" ${P.on.has(l.index)?"checked":""}> ${esc(l.name)} <span class="muted">${esc(l.type==="Scan"?"Fill":l.type==="Cut"?"Line":l.type)}</span></label>`).join("")}</div>`:""}
+        <div class="lb-sec"><label>Measure each piece by</label>
+          <label class="lb-chk"><input type="radio" name="lbmode" data-lbmode="rect" ${P.mode==="rect"?"checked":""}> The rectangle it's cut from</label>
+          <label class="lb-chk"><input type="radio" name="lbmode" data-lbmode="shape" ${P.mode==="shape"?"checked":""}> Its actual shape area</label></div>
+        ${rows.length?`<table class="lb-tbl"><thead><tr><th>Piece</th><th class="r">L cm</th><th class="r">W cm</th><th class="r">No.</th></tr></thead><tbody>
+          ${rows.map(r=>`<tr><td>${r.ids.length>1?"Pieces "+r.ids.join(", "):"Piece "+r.ids[0]}</td><td class="r">${r.L}</td><td class="r">${r.W}</td><td class="r">${r.no}</td></tr>`).join("")}</tbody></table>
+          <div class="need" style="margin-top:10px"><div><span>Rectangles</span><span>${fmtFt(rectTot)}</span></div><div><span>Actual shapes</span><span>${fmtFt(shapeTot)}</span></div>
+          <div class="strong"><span>Adding per item</span><span>${fmtFt(tot)}</span></div></div>
+          ${dupes?`<p class="hint">${dupes} duplicate outline${dupes>1?"s":""} on top of another piece ignored.</p>`:""}`
+          :`<p class="hint">No closed outlines on the ticked layers. Tick another layer, or check the outlines are closed in LightBurn.</p>`}
+        ${c.leather.some(r=>n(r[1])*n(r[2])>0)?`<div class="lb-sec"><label class="lb-chk"><input type="radio" name="lbrep" data-lbrep="1" ${P.replace?"checked":""}> Replace the ${c.leather.length} piece${c.leather.length>1?"s":""} already on this costing</label>
+          <label class="lb-chk"><input type="radio" name="lbrep" data-lbrep="0" ${!P.replace?"checked":""}> Add to them</label></div>`:""}
+      </div></div>
+    <div class="lb-foot"><button class="btn ghost" data-act="lbCancel">Cancel</button><button class="btn" data-act="lbApply" ${rows.length?"":"disabled"}>Use these pieces</button></div></div>`;
+}
+function lbApply(){
+  const P=lbPending,o=cur();if(!P||!o)return;const c=tgt(o).costing;ensureLeather(c);
+  const rows=LB.rows(LB.pieces(P.data,P.on).pieces,P.mode);if(!rows.length)return;
+  const rate=c.leatherRate!=null&&c.leatherRate!==""?n(c.leatherRate):10,many=rows.length>1;
+  const nr=rows.map((r,i)=>[`${P.file}${many?" · "+(r.ids.length>1?"pieces "+r.ids.join(", "):"piece "+r.ids[0]):""}${P.mode==="shape"?" (shape area)":""}`,r.L,r.W,r.no,rate,c.leatherId||""]);
+  if(P.replace)c.leather=nr;else c.leather=c.leather.filter(r=>r[0]||n(r[1])*n(r[2])>0).concat(nr);
+  c.lbFile=P.file;
+  addLog(o,`Leather pieces imported from LightBurn file ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
+  lbPending=null;lbRender();save();render();toast("Pieces imported from LightBurn")}
+document.addEventListener("change",e=>{
+  const el=e.target;if(!lbPending||!el.closest("#lbModal"))return;
+  if(el.dataset.lblayer!=null){const i=+el.dataset.lblayer;el.checked?lbPending.on.add(i):lbPending.on.delete(i)}
+  if(el.dataset.lbmode)lbPending.mode=el.dataset.lbmode;
+  if(el.dataset.lbrep!=null)lbPending.replace=el.dataset.lbrep==="1";
+  lbRender()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&lbPending){lbPending=null;lbRender()}});
+document.getElementById("lbFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)lbOpen(f)});
+
+let tt;function toast(m){const t=document.getElementById("toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600)}
+
+render();
+startStore();
+setInterval(()=>syncShopify(false),15*60000);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden"&&P.col)saveNow()});
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"&&db&&db.sync.lastPull&&Date.now()-new Date(db.sync.lastPull)>5*60000)syncShopify(false)});

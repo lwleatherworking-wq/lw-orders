@@ -26,7 +26,7 @@ test("the right passcode signs in, and the check passes", async () => { forget()
 test("wrong passcodes lock it, even for the right one", async () => { const e = env(); for (let i = 0; i < 8; i++) assert.equal((await login(e, "nope")).status, 401); assert.equal((await login(e, e.APP_PASSCODE)).status, 429); });
 test("another site can't post to it", async () => { const e = env(); assert.equal((await login(e, e.APP_PASSCODE, "https://evil.test")).status, 403); });
 test("a Shopify refusal is explained", async () => { forget(); shop({ ok: false }); const e = env(), c = (await login(e, e.APP_PASSCODE)).headers.get("set-cookie").split(";")[0];
-  const t = await (await worker.fetch(req("/", { headers: { cookie: c } }), e)).text(); assert.match(t, /Oauth error invalid_request/); assert.doesNotMatch(t, /<title>x/); });
+  const t = await (await worker.fetch(req("/check", { headers: { cookie: c } }), e)).text(); assert.match(t, /Oauth error invalid_request/); assert.doesNotMatch(t, /<title>x/); });
 test("a withdrawn pass is renewed once", async () => { forget(); const seen = shop({ stale: 1 }), e = env(), c = (await login(e, e.APP_PASSCODE)).headers.get("set-cookie").split(";")[0];
   const s = await (await worker.fetch(req("/api/status", { headers: { cookie: c } }), e)).json(); assert.ok(s.every(x => x.ok)); assert.equal(seen.tokens, 2); });
 test("missing permissions are named", () => { assert.deepEqual(missing(["write_orders", "read_products"]).map(x => x[0]), ["read_customers", "write_draft_orders", "write_inventory", "read_locations"]); });
