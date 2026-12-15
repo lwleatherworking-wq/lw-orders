@@ -32,7 +32,8 @@ if grep -q "PHONE TEST PASSED" result.txt; then
   done
   sleep 6; echo "After: $(version)"; cat update.txt
   if [ "$(version)" = 999999 ]; then
-    adb shell dumpsys notification --noredact | grep -q "LW Orders is up to date" && echo "Told you it's done" || { echo "::error::No notification after updating"; exit 1; }
+    for i in $(seq 1 15); do adb shell dumpsys notification --noredact | grep -q "LW Orders is up to date" && T=yes && echo "Told you it's done, after about $((i*3)) seconds" && break; sleep 3; done
+    [ -n "$T" ] || { echo "::error::No notification after updating"; adb logcat -d | grep -iE "lwleather|AndroidRuntime" | tail -40; exit 1; }
     adb logcat -c; adb shell am start -W -n $P/.MainActivity; sleep 8; adb shell pidof $P > /dev/null && echo "SELF UPDATE PASSED" && exit 0
   fi
 fi
