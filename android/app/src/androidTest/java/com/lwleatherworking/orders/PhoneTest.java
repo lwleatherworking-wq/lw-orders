@@ -114,12 +114,14 @@ public class PhoneTest extends Instrumentation {
         Context c = getTargetContext();
         startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         check(c.getPackageManager().canRequestPackageInstalls(), "not allowed to update itself");
+        android.util.Log.i("PhoneTest", "downloading");
         int[] top = {0};
         File real = Updater.download(c, Updater.REPO + "releases/latest/download/LWOrders.apk", "", n -> top[0] = n);
         check(real.length() > 100_000 && top[0] == 100, "the real download didn't finish");
         boolean caught = false;
         try { Updater.download(c, Updater.REPO + "releases/latest/download/LWOrders.apk", "00", n -> { }); } catch (java.io.IOException e) { caught = true; }
         check(caught, "a damaged download was accepted");
+        android.util.Log.i("PhoneTest", "installing");
         Updater.install(c, new File(c.getExternalFilesDir(null), "next.apk"));
         Thread.sleep(90_000);
         throw new AssertionError("the update never went in");
