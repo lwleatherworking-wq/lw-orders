@@ -13,4 +13,7 @@
     <string name="widget_none">No open orders</string>
     <string name="widget_signin">Tap to open LW Orders and sign in</string>
     <plurals name="orders"><item quantity="one">%d order</item><item quantity="other">%d orders</item></plurals>
+    <string name="updates">App updates</string>
+    <string name="updated">LW Orders is up to date</string>
+    <string name="updated_open">Version %s is ready. Tap to open.</string>
 </resources>

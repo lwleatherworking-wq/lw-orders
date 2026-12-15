@@ -17,7 +17,25 @@ i=Image.open('pictures/$f.png').convert('RGB');i=i.resize((540,540*i.height//i.w
 t=base64.b64encode(b.getvalue()).decode()
 for n in range(0,len(t),2000): print('PICTURE-$f',t[n:n+2000])"
 done
-if grep -q "PHONE TEST PASSED" result.txt; then exit 0; fi
+version() { adb shell dumpsys package $P | grep -m1 -oE "versionCode=[0-9]+" | cut -d= -f2; }
+if grep -q "PHONE TEST PASSED" result.txt; then
+  # Then the app updates itself, from 1.999998 to 1.999999
+  adb shell appops set $P REQUEST_INSTALL_PACKAGES allow
+  adb push next.apk /sdcard/Android/data/$P/files/next.apk
+  echo "Before: $(version)"
+  adb shell am instrument -w -e update yes $P.test/$P.PhoneTest > update.txt 2>&1 &
+  for i in $(seq 1 45); do
+    sleep 3; [ "$(version)" = 999999 ] && break
+    # Older phones ask first: tap their Install or Update button
+    adb shell uiautomator dump /sdcard/ui.xml > /dev/null 2>&1; B=$(adb shell cat /sdcard/ui.xml 2>/dev/null | grep -oiE 'text="(install|update)"[^>]*bounds="[^"]*"' | head -1 | grep -oE '[0-9]+' | tail -4 | tr '\n' ' ')
+    if [ -n "$B" ]; then set -- $B; echo "Android asked first"; adb shell input tap $((($1+$3)/2)) $((($2+$4)/2)); fi
+  done
+  sleep 6; echo "After: $(version)"; cat update.txt
+  if [ "$(version)" = 999999 ]; then
+    adb shell dumpsys notification --noredact | grep -q "LW Orders is up to date" && echo "Told you it's done" || { echo "::error::No notification after updating"; exit 1; }
+    adb logcat -c; adb shell am start -W -n $P/.MainActivity; sleep 8; adb shell pidof $P > /dev/null && echo "SELF UPDATE PASSED" && exit 0
+  fi
+fi
 echo "::error::The app failed on the virtual phone"
 adb logcat -d -s AndroidRuntime:E PhoneTest:E RemoteViews:W AppWidgetHostView:W | tail -60
 exit 1

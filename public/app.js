@@ -376,6 +376,7 @@ function renderSettings(){
     <textarea id="s-stages" data-s="stages">${esc(s.stages.join("\n"))}</textarea></section>
   </div>
   <div class="stack">
+  ${window.AndroidBridge&&AndroidBridge.checkUpdate?`<section class="card"><h2>This app</h2><p class="hint" style="margin:0 0 12px">Version ${esc(AndroidBridge.version())} on this phone.</p><button class="btn ghost" data-act="appUpdate">Check for updates</button></section>`:""}
   <section class="card"><h2>Shopify &amp; Etsy sync</h2><p class="hint" style="margin:0 0 12px">Connecting and sync options are on the Setup page.</p><button class="btn ghost" data-act="nav" data-page="setup">Open Setup</button></section>
   <section class="card"><h2>Backup</h2>
     <p class="hint" style="margin:0 0 12px">Every night at about 2am, a copy of all your orders, quotes and settings is kept online for 30 days, plus one a month for a year.</p>
@@ -1822,6 +1823,7 @@ function act(a,b){
     case "phSave":phSave();break;
     case "phDel":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to delete";break}phDelete();break;
     case "phBack":phBack(b.dataset.id,b.dataset.p);break;
+    case "appUpdate":AndroidBridge.checkUpdate();break;
     case "bkNow":bkNow();break;
     case "bkAll":BK.all=!BK.all;bkDraw();break;
     case "bkRestore":bkRestore(b.dataset.id);break;

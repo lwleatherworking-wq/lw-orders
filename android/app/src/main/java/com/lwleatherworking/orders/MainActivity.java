@@ -14,6 +14,7 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.MediaStore;
+import android.provider.Settings;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
@@ -32,24 +33,17 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import org.json.JSONArray;
-import org.json.JSONObject;
-
-import java.io.ByteArrayOutputStream;
-import java.io.InputStream;
+import java.io.File;
 import java.io.OutputStream;
-import java.net.HttpURLConnection;
-import java.net.URL;
-import java.nio.charset.StandardCharsets;
 
 /** LW Orders on the phone: shows the app from its own online service, and adds what a web page can't do. */
 public class MainActivity extends Activity {
     static final String HOST = "lw-orders.lwleatherworking.workers.dev";
     static final String HOME = "https://" + HOST + "/";
-    private static final String RELEASES = "https://api.github.com/repos/lwleatherworking-wq/lw-orders/releases/latest";
     private static final int OPEN_FILE = 1, SAVE_FILE = 2, TAKE_PHOTO = 3;
 
     WebView web;
@@ -59,6 +53,9 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> chosen;
     Uri shot;   // where the camera is putting a new photo
     private byte[] saving;
+    private boolean looking;
+    private AlertDialog wait;             // the update box on screen
+    private Updater.Version allowing;     // waiting for Android's switch
 
     @Override
     protected void onCreate(Bundle state) {
@@ -291,6 +288,12 @@ public class MainActivity extends Activity {
 
     /** What the page can ask the phone to do. Only LW Orders' own page is ever loaded here. */
     private class Bridge {
+        @JavascriptInterface
+        public String version() { return "1." + BuildNumber.of(MainActivity.this); }
+
+        @JavascriptInterface
+        public void checkUpdate() { runOnUiThread(() -> checkForUpdate(true)); }
+
         /** Opens Android's save screen. The page hears back through lwSaved(true or false). */
         @JavascriptInterface
         public void saveFile(String base64, String name, String type) {
@@ -350,7 +353,10 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
-        checkForUpdate();
+        Updater.Version v = allowing;
+        allowing = null;
+        if (v != null && getPackageManager().canRequestPackageInstalls()) startUpdate(v);
+        else checkForUpdate(false);
     }
 
     @Override
@@ -363,47 +369,102 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        closeWait();
+        UpdateReceiver.asking = UpdateReceiver.failed = null;
         web.destroy();
         super.onDestroy();
     }
 
-    /** Looks at GitHub for a newer build, a few times a day at most. */
-    private void checkForUpdate() {
+    /** Looks for a newer version: by itself a few times a day at most, or when you ask. */
+    private void checkForUpdate(boolean asked) {
         SharedPreferences p = getSharedPreferences("app", MODE_PRIVATE);
-        long now = System.currentTimeMillis();
-        if (now - p.getLong("checked", 0) < 6 * 3600_000L) return;
+        if (looking || wait != null || (!asked && System.currentTimeMillis() - p.getLong("checked", 0) < 6 * 3600_000L)) return;
+        looking = true;
         new Thread(() -> {
             try {
-                HttpURLConnection c = (HttpURLConnection) new URL(RELEASES).openConnection();
-                c.setConnectTimeout(10000);
-                c.setReadTimeout(10000);
-                c.setRequestProperty("Accept", "application/vnd.github+json");
-                if (c.getResponseCode() != 200) return;
-                ByteArrayOutputStream out = new ByteArrayOutputStream();
-                try (InputStream in = c.getInputStream()) {
-                    byte[] b = new byte[8192];
-                    for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
-                }
-                JSONObject j = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
-                int build = Integer.parseInt(j.getString("tag_name").replace("build-", ""));
-                JSONArray files = j.getJSONArray("assets");
-                String link = files.length() > 0 ? files.getJSONObject(0).getString("browser_download_url") : "";
-                p.edit().putLong("checked", now).apply();
-                if (build > BuildNumber.of(this) && link.startsWith("https://github.com/lwleatherworking-wq/lw-orders/"))
-                    runOnUiThread(() -> offerUpdate(link));
-            } catch (Exception ignored) {
-                // No connection, or GitHub is busy: look again next time
+                Updater.Version v = Updater.latest();
+                boolean newer = v.build > BuildNumber.of(this);
+                if (!newer) checked();
+                runOnUiThread(() -> {
+                    looking = false;
+                    if (newer) offerUpdate(v);
+                    else if (asked) say("You have the latest version");
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {   // no connection, or GitHub is busy: look again next time
+                    looking = false;
+                    if (asked) say("Couldn't check for updates. Try again shortly");
+                });
             }
         }).start();
     }
 
-    private void offerUpdate(String link) {
-        if (isFinishing() || isDestroyed()) return;
-        new AlertDialog.Builder(this)
+    private void checked() {
+        getSharedPreferences("app", MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).apply();
+    }
+
+    private void offerUpdate(Updater.Version v) {
+        if (isFinishing() || isDestroyed() || wait != null) return;
+        wait = new AlertDialog.Builder(this)
                 .setTitle("Update available")
-                .setMessage("A new version of LW Orders is ready. When it has downloaded, open the file and tap Update. Your orders aren't affected.")
-                .setPositiveButton("Download", (d, w) -> openOutside(Uri.parse(link)))
-                .setNegativeButton("Later", null)
+                .setMessage("Version 1." + v.build + " is ready. The app will close while it updates. Your orders aren't affected.")
+                .setPositiveButton("Update", (d, w) -> { wait = null; startUpdate(v); })
+                .setNegativeButton("Later", (d, w) -> { wait = null; checked(); })
+                .setOnCancelListener(d -> { wait = null; checked(); })
+                .show();
+    }
+
+    private void startUpdate(Updater.Version v) {
+        if (!getPackageManager().canRequestPackageInstalls()) {   // asked once, the first time
+            wait = new AlertDialog.Builder(this)
+                    .setTitle("One switch to turn on")
+                    .setMessage("Android needs your OK before LW Orders can update itself. On the next screen, turn on the switch, then press Back. You only do this once.")
+                    .setPositiveButton("Continue", (d, w) -> {
+                        wait = null;
+                        allowing = v;
+                        try {
+                            startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                        } catch (ActivityNotFoundException e) {
+                            allowing = null;
+                            openOutside(Uri.parse(v.link));
+                        }
+                    })
+                    .setNegativeButton("Not now", (d, w) -> { wait = null; checked(); })
+                    .setOnCancelListener(d -> { wait = null; checked(); })
+                    .show();
+            return;
+        }
+        ProgressBar bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setPadding(dp(24), dp(16), dp(24), dp(8));
+        wait = new AlertDialog.Builder(this).setTitle("Updating LW Orders").setMessage("Downloading…").setView(bar).setCancelable(false).show();
+        UpdateReceiver.asking = () -> runOnUiThread(this::closeWait);
+        UpdateReceiver.failed = () -> runOnUiThread(() -> updateFailed(v));
+        new Thread(() -> {
+            try {
+                File f = Updater.download(this, v.link, v.sha256, n -> runOnUiThread(() -> bar.setProgress(n)));
+                runOnUiThread(() -> { if (wait != null) wait.setMessage("Installing. The app will close in a moment…"); bar.setIndeterminate(true); });
+                Updater.install(getApplicationContext(), f);
+            } catch (Exception e) {
+                Log.e("LWOrders", "Update", e);
+                runOnUiThread(() -> updateFailed(v));
+            }
+        }).start();
+    }
+
+    private void closeWait() {
+        if (wait != null && !isDestroyed()) wait.dismiss();
+        wait = null;
+    }
+
+    private void updateFailed(Updater.Version v) {
+        closeWait();
+        if (isFinishing() || isDestroyed()) return;
+        checked();
+        new AlertDialog.Builder(this)
+                .setTitle("The update didn't go in")
+                .setMessage("Your app still works as before. Try again later from Settings, or download it in your browser.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Use browser", (d, w) -> openOutside(Uri.parse(v.link)))
                 .show();
     }
 

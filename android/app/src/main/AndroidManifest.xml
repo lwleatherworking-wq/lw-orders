@@ -8,6 +8,10 @@
     <!-- Keeps looking for new orders after the phone restarts -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- Lets the app put its own new versions in. It can only ever replace itself, with a file signed by the same key -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+
     <!-- No backup: the sign-in stays on this phone -->
     <application
         android:allowBackup="false"
@@ -31,6 +35,9 @@
         <receiver android:name=".OrdersWidget" android:exported="false" android:label="@string/app_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/orders_widget" />
+        </receiver>
+        <receiver android:name=".UpdateReceiver" android:exported="false">
+            <intent-filter><action android:name="android.intent.action.MY_PACKAGE_REPLACED" /></intent-filter>
         </receiver>
         <service android:name=".WidgetList" android:exported="false" android:permission="android.permission.BIND_REMOTEVIEWS" />
         <service android:name=".RefreshJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />

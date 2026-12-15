@@ -24,7 +24,9 @@ import java.time.LocalDate;
 
 /** Opens the app on a virtual phone, places the widget, taps an order and raises an alert. Made-up orders only. */
 public class PhoneTest extends Instrumentation {
-    @Override public void onCreate(Bundle b) { super.onCreate(b); start(); }
+    @Override public void onCreate(Bundle b) { super.onCreate(b); update = "yes".equals(b.getString("update")); start(); }
+
+    private boolean update;
 
     private static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
@@ -51,7 +53,7 @@ public class PhoneTest extends Instrumentation {
 
     @Override public void onStart() {
         Bundle out = new Bundle();
-        try { run(); out.putString("result", "PHONE TEST PASSED"); }
+        try { if (update) update(); else run(); out.putString("result", "PHONE TEST PASSED"); }
         catch (Throwable t) { android.util.Log.e("PhoneTest", "failed", t); out.putString("result", "PHONE TEST FAILED " + t); }
         finish(Activity.RESULT_OK, out);
     }
@@ -105,6 +107,22 @@ public class PhoneTest extends Instrumentation {
         }
         removeMonitor(cam);
         js(a, "document.getElementById('tp').remove()");
+    }
+
+    /** Updates to the newer copy the script left here. Android closes the app part way, so the script checks the rest. */
+    private void update() throws Exception {
+        Context c = getTargetContext();
+        startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        check(c.getPackageManager().canRequestPackageInstalls(), "not allowed to update itself");
+        int[] top = {0};
+        File real = Updater.download(c, Updater.REPO + "releases/latest/download/LWOrders.apk", "", n -> top[0] = n);
+        check(real.length() > 100_000 && top[0] == 100, "the real download didn't finish");
+        boolean caught = false;
+        try { Updater.download(c, Updater.REPO + "releases/latest/download/LWOrders.apk", "00", n -> { }); } catch (java.io.IOException e) { caught = true; }
+        check(caught, "a damaged download was accepted");
+        Updater.install(c, new File(c.getExternalFilesDir(null), "next.apk"));
+        Thread.sleep(90_000);
+        throw new AssertionError("the update never went in");
     }
 
     private void run() throws Exception {
