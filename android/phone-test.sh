@@ -37,5 +37,6 @@ if grep -q "PHONE TEST PASSED" result.txt; then
   fi
 fi
 echo "::error::The app failed on the virtual phone"
+adb logcat -d | grep -E "PackageInstaller|PackageManager|InstallPackage|Killing|PhoneTest|LWOrders|InstallStaging|UpdateReceiver|BackgroundActivity|ActivityTaskManager.*(lwleather|nstall)" | tail -70
 adb logcat -d -s AndroidRuntime:E PhoneTest:E RemoteViews:W AppWidgetHostView:W | tail -60
 exit 1
