@@ -25,7 +25,7 @@ public class OrdersWidget extends AppWidgetProvider {
         m.notifyAppWidgetViewDataChanged(ids, R.id.list);
     }
 
-    private static RemoteViews draw(Context c) {
+    static RemoteViews draw(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         String state = Orders.store(c).getString("state", "");
         long at = Orders.store(c).getLong("at", 0);

@@ -15,6 +15,7 @@ android {
         targetSdk 34
         versionCode build
         versionName "1.${build}"
+        testInstrumentationRunner "com.lwleatherworking.orders.PhoneTest"
     }
     signingConfigs {
         release {

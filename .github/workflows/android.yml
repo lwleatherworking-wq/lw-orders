@@ -2,12 +2,17 @@ name: Build Android app
 on:
   push:
     branches: [main]
-    paths: ["android/**", ".github/workflows/android.yml"]
+    paths: ["android/**", ".github/workflows/android.yml", ".github/workflows/phone-test.yml"]
   workflow_dispatch:
 permissions: { contents: write }
 concurrency: { group: android, cancel-in-progress: false }
 jobs:
+  # Nothing is published unless the app opens and the widget works on virtual phones
+  try:
+    uses: ./.github/workflows/phone-test.yml
+    permissions: { contents: read }
   build:
+    needs: try
     runs-on: ubuntu-latest
     timeout-minutes: 25
     defaults: { run: { working-directory: android } }
