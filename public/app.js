@@ -261,6 +261,7 @@ function render(){if(db)setTimeout(pushModalRender,0);
   else if(view.page==="quotes")m.innerHTML=renderQuotes();
   else if(view.page==="setup"){m.innerHTML=renderSetup();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="setup")safeRender()});}
   else if(view.page==="order"){if(!cur())return go({page:"active"});m.innerHTML=renderOrder();if(view.tab==="costing")updateTicket();}
+  phNeed();if(view.page==="settings")bkNeed();
   document.title=view.page==="order"&&cur()?`${cur().num} · LW Orders`:"LW Orders";
 }
 
@@ -377,8 +378,11 @@ function renderSettings(){
   <div class="stack">
   <section class="card"><h2>Shopify &amp; Etsy sync</h2><p class="hint" style="margin:0 0 12px">Connecting and sync options are on the Setup page.</p><button class="btn ghost" data-act="nav" data-page="setup">Open Setup</button></section>
   <section class="card"><h2>Backup</h2>
-    <p class="hint" style="margin:0 0 12px">Your orders are saved in your own online store. A backup file is your own copy: export one now and then and keep it somewhere safe like Google Drive.</p>
-    <p style="margin:0 0 12px;font-size:.9rem">Last backup: <strong>${db.lastBackup?fmtDate(db.lastBackup):"never"}</strong> · ${db.orders.length} orders</p>
+    <p class="hint" style="margin:0 0 12px">Every night at about 2am, a copy of all your orders, quotes and settings is kept online for 30 days, plus one a month for a year.</p>
+    <div id="bkBox">${bkHtml()}</div>
+    <h2 style="margin-top:20px">Your own copy</h2>
+    <p class="hint" style="margin:0 0 12px">Save a file now and then and keep it somewhere separate, like Google Drive. Photos aren't in it: save the ones you want from the order.</p>
+    <p style="margin:0 0 12px;font-size:.9rem">Last saved: <strong>${db.lastBackup?fmtDate(db.lastBackup):"never"}</strong> · ${db.orders.length} orders</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">Export backup</button><button class="btn ghost" data-act="import">Restore from backup</button></div>
     <div id="importConfirm"></div></section>
   </div></div>`;
@@ -423,6 +427,7 @@ function renderInfo(o,t){
     ${f(o,"spec.leather","Leather & weight")}${f(o,"spec.colour","Colour / dye")}${f(o,"spec.thread","Thread colour")}
     ${f(o,"spec.hardware","Hardware")}${f(o,"spec.size","Size / measurements")}${f(o,"spec.personalisation","Personalisation","text")}</div></section>
   <section class="card stitch"><h2>Notes</h2><textarea id="f-notes" data-f="notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea></section>
+  <section class="card stitch" data-phdrop="${esc(o.id)}"><h2>Photos</h2><p class="hint">Sketches, reference pictures, stamp artwork, the finished piece.</p><div class="phs" data-photos="${esc(o.id)}" data-add="1">${phTiles(o.id,true)}</div></section>
   </div>
   <div class="stack">
   ${o.shopify?onlineCard(o):shopifyPushCard(o)}
@@ -434,7 +439,7 @@ function renderInfo(o,t){
   <section class="card"><h2>Activity</h2>
     <ul class="log">${o.log.map(l=>`<li><time>${new Date(l.t).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
     <div class="lognote"><input type="text" id="logNote" placeholder="Add a note, e.g. sent photos"><button class="btn small" data-act="addNote">Add</button></div></section>
-  <section class="card"><h2>Delete order</h2><p class="hint" style="margin:0 0 10px">Removes it completely. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
+  <section class="card"><h2>Delete order</h2><p class="hint" style="margin:0 0 10px">You can put it back from Settings for 30 days. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
     <button class="btn danger" data-act="delete" id="delBtn">Delete ${o.num}</button></section>
   </div></div>`;
 }
@@ -1303,7 +1308,7 @@ function onlineCard(o){
 }
 
 /* ---------- Running order: the job queue, in the order you choose, with a full job sheet for each ---------- */
-const RUN_FIELDS=[["items","Items to make"],["notes","Order notes"],["spec","Specification"],["cut","Cutting list"],["mats","Materials & hardware"],["stages","Workshop stages"],["bench","My workshop note"],["ship","Deliver to"],["contact","Contact"],["pay","Payment"],["quote","Quote notes"]];
+const RUN_FIELDS=[["items","Items to make"],["notes","Order notes"],["spec","Specification"],["cut","Cutting list"],["mats","Materials & hardware"],["stages","Workshop stages"],["bench","My workshop note"],["photos","Photos"],["ship","Deliver to"],["contact","Contact"],["pay","Payment"],["quote","Quote notes"]];
 const RUN_LABEL=Object.fromEntries(RUN_FIELDS);
 let runDrag=null;
 function runCfg(){
@@ -1366,6 +1371,7 @@ function runBlock(o,k){
   if(k==="bench")return `<section class="jb wide">${h()}<textarea data-bench="${esc(o.id)}" aria-label="My workshop note for ${esc(o.num)}" placeholder="Anything to remember at the bench">${esc(o.benchNote||"")}</textarea></section>`;
   if(k==="stages"){const s=runStages(o);return s.length?`<section class="jb wide">${h()}<div class="jstages">${s.map(x=>`<button class="jstage" data-act="runTick" data-id="${esc(o.id)}" data-k="${esc("s:"+x.name)}" aria-pressed="${!!tk["s:"+x.name]}">${esc(x.name)}${x.mins?` · ${minTxt(x.mins)}`:""}</button>`).join("")}</div></section>`:""}
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
+  if(k==="photos")return `<section class="jb wide" data-phsec="${esc(o.id)}" ${phList(o.id).length?"":"hidden"}>${h()}<div class="phs" data-photos="${esc(o.id)}">${phTiles(o.id,false)}</div></section>`;
   const L=runLines(o,k);
   if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:`<section class="jb wide">${h()}<p class="muted">${o.shopify&&o.shopify.src==="etsy"?`Nothing came through from Etsy. If this one is personalised, check receipt #${esc(o.shopify.receipt)} on Etsy.`:"No notes on this order."}</p></section>`;
   if(!L.length)return "";
@@ -1686,6 +1692,7 @@ function runRefresh(sel){const y=window.scrollY;render();window.scrollTo(0,y);ma
 // The phone's Back button: close what's open, then go back to Active orders. False means there's nowhere further back
 window.lwBack=()=>{
   if(!db||PUSH.busy)return !!db;
+  if(PH.open){phClose();return true}
   if(lbPending){lbPending=null;lbRender();return true}
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
@@ -1789,9 +1796,19 @@ function act(a,b){
     case "lbImport":document.getElementById("lbFile").click();break;
     case "lbCancel":lbPending=null;lbRender();break;
     case "lbApply":lbApply();break;
-    case "confirmImport":if(pendingImport){const keepSync=db.sync;db=pendingImport;delete db.exportedAt;db.orders=db.orders.filter(o=>!o.example);
-      normalise();db.sync.lastPull=null;if(keepSync&&keepSync.last)db.sync.last=keepSync.last;
-      pendingImport=null;saveNow();go({page:"active"});toast(`Imported ${db.orders.length} orders`);syncShopify(false)}break;
+    case "phAdd":phFor=b.dataset.id;document.getElementById("photoFile").click();break;
+    case "phOpen":phOpen(b.dataset.id,b.dataset.p);break;
+    case "phRetry":{const p=phList(b.dataset.id).find(x=>x.id===b.dataset.p);if(p)phSend(p);break}
+    case "phClose":phClose();break;
+    case "phStep":phStep(+b.dataset.d);break;
+    case "phSave":phSave();break;
+    case "phDel":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to delete";break}phDelete();break;
+    case "phBack":phBack(b.dataset.id,b.dataset.p);break;
+    case "bkNow":bkNow();break;
+    case "bkAll":BK.all=!BK.all;bkDraw();break;
+    case "bkRestore":bkRestore(b.dataset.id);break;
+    case "bkPut":bkPut(b.dataset.id);break;
+    case "confirmImport":doImport(b);break;
     case "cancelImport":pendingImport=null;document.getElementById("importConfirm").innerHTML="";break;
   }
 }
@@ -1805,14 +1822,150 @@ async function exportBackup(){
   if(ok){db.lastBackup=today();save();if(view.page==="settings")render()}
 }
 let pendingImport=null;
+// Everything on screen is saved online before a copy is taken
+async function settled(){for(let i=0;P.busy&&i<40;i++)await new Promise(r=>setTimeout(r,250));await flush();if(P.err||P.busy)throw new Error("Your latest changes haven't saved online yet. Try again shortly.")}
+async function doImport(b){
+  if(!pendingImport)return;
+  // Keep what's here now first, so a restore can itself be undone
+  if(db.orders.length&&P.mode==="online"){
+    b.disabled=true;b.textContent="Keeping a copy…";
+    try{await settled();await lwKeep.backUp("restore")}
+    catch(_){pendingImport=null;const c=document.getElementById("importConfirm");if(c)c.innerHTML="";toast("Couldn't keep a copy of your current orders first, so nothing was changed. Try again shortly.");return}
+    if(!pendingImport)return;
+  }
+  BK.data=null;const keepSync=db.sync;db=pendingImport;delete db.exportedAt;db.orders=db.orders.filter(o=>!o.example);
+  normalise();db.sync.lastPull=null;if(keepSync&&keepSync.last)db.sync.last=keepSync.last;
+  pendingImport=null;saveNow();go({page:"active"});toast(`Imported ${db.orders.length} orders`);syncShopify(false);
+}
 document.getElementById("importFile").addEventListener("change",e=>{
   const file=e.target.files[0];e.target.value="";if(!file)return;
   const r=new FileReader();r.onload=()=>{
-    try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.orders))throw 0;pendingImport=d;
-      document.getElementById("importConfirm").innerHTML=`<div class="banner" style="margin:12px 0 0"><span>${db.orders.length?`Replace your ${db.orders.length} current orders with the ${d.orders.filter(o=>!o.example).length} in this backup?`:`Import the ${d.orders.filter(o=>!o.example).length} orders in this backup?`}</span><span style="display:flex;gap:6px"><button class="btn small" data-act="confirmImport">${db.orders.length?"Replace":"Import"}</button><button class="btn small ghost" data-act="cancelImport">Cancel</button></span></div>`}
+    try{const d=JSON.parse(r.result);if(!d||!Array.isArray(d.orders))throw 0;askImport(d)}
     catch(_){toast("That file isn't an LW Orders backup")}
   };r.readAsText(file);
 });
+function askImport(d,q=""){pendingImport=d;
+      document.getElementById("importConfirm").innerHTML=`<div class="banner" style="margin:12px 0 0"><span>${q?esc(q)+" ":""}${db.orders.length?`Replace your ${db.orders.length} current orders with the ${d.orders.filter(o=>!o.example).length} in this backup? A copy of what you have now is kept first.`:`Import the ${d.orders.filter(o=>!o.example).length} orders in this backup?`}</span><span style="display:flex;gap:6px"><button class="btn small" data-act="confirmImport">${db.orders.length?"Replace":"Import"}</button><button class="btn small ghost" data-act="cancelImport">Cancel</button></span></div>`}
+/* ---------- Photos on orders: shrunk on this device, then kept online ---------- */
+const PH={by:new Map(),at:new Map(),open:null,full:new Map(),busy:false};let phFor=null;
+const phList=id=>PH.by.get(id)||[];
+const phSrc=t=>"data:image/jpeg;base64,"+t;
+function phTiles(id,add){
+  return phList(id).map((p,i)=>p.gone?`<button class="ph" data-act="phBack" data-id="${esc(id)}" data-p="${esc(p.id)}"><span>Deleted. Put back</span></button>`
+    :p.err?`<button class="ph bad" data-act="phRetry" data-id="${esc(id)}" data-p="${esc(p.id)}"><span>Not saved. Try again</span></button>`
+    :p.full?`<div class="ph wait"><img alt="" src="${phSrc(p.thumb)}"><span>Saving…</span></div>`
+    :`<button class="ph" data-act="phOpen" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open photo ${i+1}"><img alt="" src="${phSrc(p.thumb)}"></button>`).join("")
+    +(add?`<button class="ph addp" data-act="phAdd" data-id="${esc(id)}">+ Add photos</button>`:"");
+}
+// Only the photo boxes are redrawn, so nothing being typed is disturbed
+function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(el.dataset.photos===id)el.innerHTML=phTiles(id,!!el.dataset.add)});
+  document.querySelectorAll("[data-phsec]").forEach(el=>{if(el.dataset.phsec===id)el.hidden=!phList(id).length})}
+async function phNeed(){
+  if(!window.lwKeep||P.mode!=="online"||PH.busy)return;
+  const ids=[...new Set([...document.querySelectorAll("[data-photos]")].map(e=>e.dataset.photos))].filter(id=>Date.now()-(PH.at.get(id)||0)>60000).slice(0,100);
+  if(!ids.length)return;PH.busy=true;const now=Date.now();ids.forEach(id=>PH.at.set(id,now));
+  try{const r=await lwKeep.photos(ids),got=new Map(ids.map(id=>[id,[]]));
+    r.photos.forEach(p=>got.get(p.ord).push(p));
+    got.forEach((l,id)=>{const mine=phList(id),have=new Set(l.map(p=>p.id)),out=new Set(mine.filter(p=>p.gone).map(p=>p.id));   // anything still saving, or just deleted here, stays as it is
+      PH.by.set(id,[...l.filter(p=>!out.has(p.id)),...mine.filter(p=>p.gone||(p.full&&!have.has(p.id)))]);phDraw(id)})}
+  catch(_){ids.forEach(id=>PH.at.set(id,now-45000))}   // look again in 15 seconds
+  finally{PH.busy=false}
+}
+setInterval(()=>{if(document.visibilityState==="visible")phNeed()},20000);
+function phShrink(img,side,q){const k=Math.min(1,side/Math.max(img.naturalWidth,img.naturalHeight)),c=document.createElement("canvas");
+  c.width=Math.max(1,Math.round(img.naturalWidth*k));c.height=Math.max(1,Math.round(img.naturalHeight*k));
+  const x=c.getContext("2d");x.fillStyle="#fff";x.fillRect(0,0,c.width,c.height);x.imageSmoothingQuality="high";x.drawImage(img,0,0,c.width,c.height);
+  const s=c.toDataURL("image/jpeg",q);return {s:s.slice(s.indexOf(",")+1),w:c.width,h:c.height}}
+async function phRead(file){
+  const url=URL.createObjectURL(file);
+  try{const img=new Image();img.src=url;await img.decode();
+    let f;for(const [side,q] of [[2000,.85],[2000,.72],[1600,.7],[1200,.6]]){f=phShrink(img,side,q);if(f.s.length<900000)break}
+    return {thumb:phShrink(img,240,.7).s,full:f.s,w:f.w,h:f.h}}
+  finally{URL.revokeObjectURL(url)}
+}
+async function phAdd(id,files){
+  if(P.mode!=="online"||!window.lwKeep){toast("Photos need a connection. Try again in a minute.");return}
+  let bad=0;
+  for(const file of files){
+    let d;try{d=await phRead(file)}catch(_){bad++;continue}
+    const p={id:crypto.randomUUID(),ord:id,at:Date.now(),...d};PH.by.set(id,[...phList(id),p]);phDraw(id);await phSend(p);
+  }
+  if(bad)toast(bad===1?"One file couldn't be opened as a photo. JPG and PNG work best.":`${bad} files couldn't be opened as photos. JPG and PNG work best.`);
+}
+async function phSend(p){
+  p.err=false;phDraw(p.ord);
+  try{await lwKeep.addPhoto({id:p.id,order:p.ord,w:p.w,h:p.h,thumb:p.thumb,full:p.full});PH.full.set(p.id,p.full);delete p.full}
+  catch(e){p.err=true;toast(e&&e.message||"That photo didn't save. Tap it to try again.")}
+  phDraw(p.ord);
+}
+window.addEventListener("beforeunload",e=>{if([...PH.by.values()].some(l=>l.some(p=>p.full)))e.preventDefault()});
+const phShown=id=>phList(id).filter(p=>!p.gone&&!p.full);
+async function phOpen(id,pid){
+  PH.open={id,pid,err:""};phModal();
+  if(!PH.full.has(pid)){
+    try{const r=await lwKeep.photo(pid);PH.full.set(pid,r.jpeg);if(PH.full.size>12)PH.full.delete(PH.full.keys().next().value)}
+    catch(e){if(PH.open&&PH.open.pid===pid)PH.open.err=e&&e.message||"Couldn't open that photo."}
+    if(PH.open&&PH.open.pid===pid)phModal();
+  }
+}
+function phModal(){
+  let box=document.getElementById("photoModal");const O=PH.open;if(!O){box?.remove();return}
+  const isNew=!box;if(isNew){box=document.createElement("div");box.id="photoModal";box.className="lb-wrap";box.setAttribute("role","dialog");box.setAttribute("aria-modal","true");box.setAttribute("aria-label","Photo");box.tabIndex=-1;document.body.appendChild(box)}
+  const l=phShown(O.id),i=l.findIndex(p=>p.id===O.pid),p=l[i],full=PH.full.get(O.pid),o=db.orders.find(x=>x.id===O.id);if(!p){phClose();return}
+  box.innerHTML=`<div class="lb-card ph-view"><div class="lb-head"><h2>${esc(o?o.num+" · "+(o.item||"Order"):"Photo")}${l.length>1?` · ${i+1} of ${l.length}`:""}</h2><button class="x" data-act="phClose" aria-label="Close">×</button></div>
+    <div class="ph-big">${full?`<img alt="Photo ${i+1}" src="${phSrc(full)}">`:`<p class="muted">${esc(O.err||"Opening…")}</p>`}</div>
+    <div class="lb-foot">${l.length>1?`<button class="btn ghost" data-act="phStep" data-d="-1">← Back</button><button class="btn ghost" data-act="phStep" data-d="1">Next →</button>`:""}<span class="sp"></span><button class="btn danger" data-act="phDel">Delete</button><button class="btn" data-act="phSave" ${full?"":"disabled"}>Save photo</button></div></div>`;
+  if(isNew)box.focus();
+}
+function phClose(){PH.open=null;phModal()}
+function phStep(d){if(!PH.open)return;const l=phShown(PH.open.id),i=l.findIndex(p=>p.id===PH.open.pid);if(l.length>1)phOpen(PH.open.id,l[(i+d+l.length)%l.length].id)}
+async function phSave(){
+  const O=PH.open,f=O&&PH.full.get(O.pid);if(!f)return;const o=db.orders.find(x=>x.id===O.id),i=phShown(O.id).findIndex(p=>p.id===O.pid);
+  const by=Uint8Array.from(atob(f),c=>c.charCodeAt(0));await saveFile(`LW order ${(o?o.num:"").replace("#","")} photo ${i+1}.jpg`,new Blob([by],{type:"image/jpeg"}),"Photo saved");
+}
+async function phDelete(){
+  const O=PH.open,p=O&&phList(O.id).find(x=>x.id===O.pid);if(!p)return;
+  try{await lwKeep.dropPhoto(p.id);p.gone=true;phClose();phDraw(O.id);toast("Photo deleted")}catch(e){toast(e&&e.message||"Couldn't delete it. Try again shortly.");phModal()}
+}
+async function phBack(id,pid){const p=phList(id).find(x=>x.id===pid);if(!p)return;try{await lwKeep.backPhoto(pid);p.gone=false;phDraw(id)}catch(e){toast(e&&e.message||"Couldn't put it back. Try again shortly.")}}
+document.getElementById("photoFile").addEventListener("change",e=>{const f=[...e.target.files];e.target.value="";if(f.length&&phFor)phAdd(phFor,f)});
+document.addEventListener("keydown",e=>{if(!PH.open)return;if(e.key==="Escape")phClose();else if(e.key==="ArrowLeft")phStep(-1);else if(e.key==="ArrowRight")phStep(1)});
+document.addEventListener("click",e=>{if(e.target.id==="photoModal")phClose()});
+// On the PC: drop pictures on the Photos box
+for(const t of ["dragover","dragleave","drop"])document.addEventListener(t,e=>{const s=e.target.closest&&e.target.closest("[data-phdrop]");if(!s||!e.dataTransfer||![...e.dataTransfer.types].includes("Files"))return;
+  e.preventDefault();s.classList.toggle("drop",t==="dragover");if(t==="drop"&&e.dataTransfer.files.length)phAdd(s.dataset.phdrop,[...e.dataTransfer.files])});
+
+/* ---------- Nightly backups and deleted orders ---------- */
+const BK={data:null,del:[],err:"",at:0,busy:false,all:false};
+const bkWhen=t=>new Date(t).toLocaleString("en-GB",{weekday:"short",day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"});
+const bkWhy=id=>id.endsWith("-restore")?"Before a restore":id.endsWith("-now")?"Made by you":id.endsWith("-first")?"First copy":"Nightly";
+const bkDel=()=>BK.del.filter(x=>x.order&&x.order.id&&!x.order.example&&!db.orders.some(o=>o.id===x.order.id||(o.shopify&&x.order.shopify&&o.shopify.id===x.order.shopify.id)));
+function bkHtml(){
+  if(!BK.data)return `<p class="muted" style="font-size:.9rem">${esc(BK.err||"Checking your backups…")}</p>`;
+  const L=BK.data.backups,show=BK.all?L:L.slice(0,4),D=bkDel(),late=L.length&&Date.now()-L[0].at>50*36e5;
+  return `${late?`<p style="color:var(--warn);font-size:.9rem;margin:0 0 10px">The last copy is more than two days old, so the nightly backup may have stopped. Press Back up now.</p>`:""}
+    ${L.length?`<ul class="bk">${show.map(b=>`<li><span>${bkWhen(b.at)}<small>${bkWhy(b.id)} · ${b.orders} order${b.orders===1?"":"s"}</small></span><button class="btn ghost small" data-act="bkRestore" data-id="${esc(b.id)}">Restore</button></li>`).join("")}</ul>`:`<p class="muted" style="font-size:.9rem">No copies yet. The first is made once you have an order.</p>`}
+    <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="bkNow" ${BK.busy?"disabled":""}>${BK.busy?"Backing up…":"Back up now"}</button>${L.length>4?`<button class="btn ghost" data-act="bkAll">${BK.all?"Show fewer":`Show all ${L.length}`}</button>`:""}</div>
+    ${BK.data.photos?`<p class="hint" style="margin:10px 0 0">${BK.data.photos} photo${BK.data.photos===1?"":"s"} kept online, using ${BK.data.photoMB<.1?"under 0.1":BK.data.photoMB} MB of about 500 MB. Photos are stored once and aren't part of the nightly copy.</p>`:""}
+    ${D.length?`<h2 style="margin-top:20px">Recently deleted</h2><p class="hint">Orders deleted in the last 30 days.</p><ul class="bk">${D.map(x=>`<li><span>${esc(x.order.num)} ${esc(x.order.item||"")}<small>${esc((x.order.customer&&x.order.customer.name||"").trim()||"No customer")} · deleted ${bkWhen(x.at)}</small></span><button class="btn ghost small" data-act="bkPut" data-id="${esc(x.order.id)}">Put back</button></li>`).join("")}</ul>`:""}`;
+}
+function bkDraw(){const e=document.getElementById("bkBox");if(e)e.innerHTML=bkHtml()}
+async function bkNeed(force){
+  if(!window.lwKeep||P.mode!=="online"||(!force&&Date.now()-BK.at<30000&&BK.data))return;BK.at=Date.now();
+  try{const [a,d]=await Promise.all([lwKeep.backups(),lwKeep.deleted()]);BK.data=a;BK.del=d.orders;BK.err=""}catch(e){BK.err=e&&e.message||"Couldn't check your backups."}
+  bkDraw();
+}
+async function bkNow(){if(BK.busy)return;BK.busy=true;bkDraw();try{await settled();await lwKeep.backUp();toast("Backed up")}catch(e){toast(e&&e.message||"Couldn't back up just now. Try again shortly.")}BK.busy=false;await bkNeed(true)}
+async function bkRestore(id){
+  toast("Opening that copy…");
+  try{const d=await lwKeep.backup(id);if(!d||!Array.isArray(d.orders))throw 0;const b=BK.data.backups.find(x=>x.id===id);askImport(d,`Go back to the copy from ${bkWhen(b.at)}?`);document.getElementById("importConfirm").scrollIntoView({block:"center"})}
+  catch(e){toast(e&&e.message||"Couldn't open that copy. Try again shortly.")}
+}
+function bkPut(id){
+  const x=BK.del.find(y=>y.order.id===id);if(!x||db.orders.some(o=>o.id===id))return;
+  const o=structuredClone(x.order);if(o.shopify)db.sync.dismissed=db.sync.dismissed.filter(s=>s!==o.shopify.id);
+  addLog(o,"Put back after being deleted");db.orders.push(o);save();render();toast(`${o.num} is back`);
+}
 /* LightBurn import: reads a .lbrn / .lbrn2 template and turns the cut pieces into leather rows */
 const LB={
   // 2D affine maths. LightBurn's XForm is "a b c d e f": x'=a*x+c*y+e, y'=b*x+d*y+f

@@ -56,6 +56,57 @@ public class PhoneTest extends Instrumentation {
         finish(Activity.RESULT_OK, out);
     }
 
+    private String js(MainActivity a, String code) throws Exception {
+        String[] r = new String[1];
+        java.util.concurrent.CountDownLatch l = new java.util.concurrent.CountDownLatch(1);
+        runOnMainSync(() -> a.web.evaluateJavascript(code, x -> { r[0] = x; l.countDown(); }));
+        check(l.await(10, java.util.concurrent.TimeUnit.SECONDS), "the page stopped answering");
+        return r[0];
+    }
+
+    private void tap(int x, int y) throws Exception {
+        getUiAutomation().executeShellCommand("input tap " + x + " " + y).close();
+        Thread.sleep(2500);
+    }
+
+    /** Adds a photo as the page does: cancels once, then takes one with a pretend camera. */
+    private void photo(MainActivity a) throws Exception {
+        js(a, "(()=>{const i=document.createElement('input');i.type='file';i.accept='image/*';i.multiple=true;i.id='tp';i.style.cssText='position:fixed;inset:0;width:100%;height:100%;z-index:99;background:#fff';document.body.append(i);i.onchange=async()=>{const m=new Image();m.src=URL.createObjectURL(i.files[0]);await m.decode();window.got=i.files.length+':'+m.naturalWidth}})()");
+        android.util.DisplayMetrics d = a.getResources().getDisplayMetrics();
+        ActivityMonitor cam = addMonitor(new android.content.IntentFilter(android.provider.MediaStore.ACTION_IMAGE_CAPTURE), new ActivityResult(Activity.RESULT_CANCELED, null), true);
+        tap(d.widthPixels / 2, d.heightPixels / 2);
+        picture("1b-choose.png");
+        getUiAutomation().executeShellCommand("input keyevent 4").close();
+        Thread.sleep(2000);
+        check(a.web.isShown() && !a.isFinishing(), "cancelling closed the app");
+        for (int go = 0; go < 2; go++) {
+            boolean take = go == 1;
+            if (take) {   // the pretend camera saves a 300 wide picture where it's told
+                removeMonitor(cam);
+                cam = new ActivityMonitor() {
+                    @Override public ActivityResult onStartActivity(Intent i) {
+                        if (!android.provider.MediaStore.ACTION_IMAGE_CAPTURE.equals(i.getAction())) return null;
+                        try (java.io.OutputStream o = a.getContentResolver().openOutputStream(a.shot)) { Bitmap.createBitmap(300, 200, Bitmap.Config.RGB_565).compress(Bitmap.CompressFormat.JPEG, 80, o); } catch (Exception e) { return new ActivityResult(Activity.RESULT_CANCELED, null); }
+                        return new ActivityResult(Activity.RESULT_OK, null);
+                    }
+                };
+                addMonitor(cam);
+            }
+            tap(d.widthPixels / 2, d.heightPixels / 2);
+            android.view.accessibility.AccessibilityNodeInfo root = getUiAutomation().getRootInActiveWindow();
+            java.util.List<android.view.accessibility.AccessibilityNodeInfo> l = root == null ? java.util.Collections.emptyList() : root.findAccessibilityNodeInfosByText("Take a photo");
+            check(!l.isEmpty(), "no choice to take a photo");
+            android.graphics.Rect r = new android.graphics.Rect();
+            l.get(0).getBoundsInScreen(r);
+            tap(r.centerX(), r.centerY());
+            Thread.sleep(2500);
+            check(a.shot == null, "the camera's answer was lost");
+            check((take ? "\"1:300\"" : "null").equals(js(a, "window.got||null")), "the page got " + js(a, "window.got||null") + (take ? " instead of the photo" : " after cancelling"));
+        }
+        removeMonitor(cam);
+        js(a, "document.getElementById('tp').remove()");
+    }
+
     private void run() throws Exception {
         Context c = getTargetContext();
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -64,6 +115,8 @@ public class PhoneTest extends Instrumentation {
         check(!a.isFinishing() && !a.isDestroyed(), "the app closed itself");
         picture("1-app.png");
         check(!c.getSystemService(JobScheduler.class).getAllPendingJobs().isEmpty(), "no background check scheduled");
+
+        if (android.os.Build.VERSION.SDK_INT >= 29) photo((MainActivity) a);
 
         AppWidgetManager m = AppWidgetManager.getInstance(c);
         AppWidgetHost host = new AppWidgetHost(c, 7);

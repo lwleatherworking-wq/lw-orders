@@ -1,0 +1,46 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.js";
+import { SCHEMA } from "../src/docs.js";
+import { nightly } from "../src/keep.js";
+import { makeCookie } from "../src/auth.js";
+const d1 = schema => { const db = new DatabaseSync(":memory:"); schema.forEach(q => db.exec(q));
+  const st = (sql, a = []) => ({ bind: (...b) => st(sql, b), first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) });
+  return { prepare: q => st(q), batch: async l => { for (const s of l) await s.run(); } }; };
+const O = "https://lw.test", DAY = 864e5, JPG = "/9j/" + "A".repeat(400);
+const start = async () => { const e = { DB: d1(SCHEMA), FILES: d1([]), APP_PASSCODE: "a long test passcode", SHOPIFY_CLIENT_ID: "i", SHOPIFY_CLIENT_SECRET: "s" }, cookie = (await makeCookie(e)).split(";")[0];
+  const go = async (p, method = "GET", body) => { const r = await worker.fetch(new Request(O + p, { method, headers: { cookie, origin: O }, body: body && JSON.stringify(body) }), e); return { status: r.status, j: await r.json() }; };
+  return { e, go, put: (id, b) => go("/api/docs/" + id, "PUT", { body: b }) }; };
+const photo = (id, order, more) => ({ id, order, w: 1600, h: 1200, thumb: JPG, full: JPG, ...more });
+
+test("a backup reads back exactly, however big or oddly written", async () => { const { go, put } = await start();
+  assert.deepEqual((await go("/api/backups")).j.backups, []);   // nothing to copy yet
+  await put("meta", { settings: { rate: 15, q: "“£”" }, sync: { dismissed: ["x"] }, lastBackup: null });
+  const a = { id: "a", notes: "é£🔥".repeat(90000) }, b = { id: "b", item: "Belt" }; await put("o_a", a); await put("o_b", b);
+  const l = (await go("/api/backups")).j; assert.equal(l.backups.length, 1); assert.equal(l.backups[0].orders, 2);
+  for (let i = 0; i < 3; i++) await put("o_c" + i, { id: "c" + i, notes: "£🔥".repeat(150000) });
+  const id = (await go("/api/backups?why=restore", "POST")).j.id, r = (await go("/api/backups/" + id)).j;
+  assert.deepEqual(r.orders.slice(0, 2), [a, b]); assert.equal(r.orders[4].notes, "£🔥".repeat(150000)); assert.deepEqual(r.settings, { rate: 15, q: "“£”" }); assert.deepEqual(r.sync, { dismissed: ["x"] });
+  for (const pad of ["", "x"]) { const c = { id: "c", notes: pad + "🔥".repeat(400000) }; await put("o_c0", c); const k = (await go("/api/backups", "POST")).j.id; assert.ok((await go("/api/backups/" + k)).j.orders.some(o => o.notes === c.notes), "cut emoji"); }
+  assert.equal((await go("/api/backups/nope")).status, 404); });
+test("nightly copies: 30 days, then one a month for a year", async () => { const { e, go, put } = await start(); await put("o_a", { id: "a" });
+  const t0 = Date.parse("2026-01-01T02:10:00Z"); for (let i = 0; i < 500; i++) await nightly(e, t0 + i * DAY);
+  const ids = (await go("/api/backups")).j.backups.map(b => b.id), end = new Date(t0 + 499 * DAY).toISOString().slice(0, 10);
+  assert.equal(ids[0], end); const monthly = ids.filter(x => x.endsWith("-01")); assert.ok(monthly.length >= 11 && monthly.length <= 13, monthly.join()); assert.ok(ids.length <= 44 && ids.length >= 41, String(ids.length)); });
+test("a deleted order is listed and can come back", async () => { const { go, put } = await start(); await put("o_a", { id: "a", item: "Belt" }); await go("/api/docs/o_a", "DELETE");
+  const r = (await go("/api/deleted")).j.orders; assert.equal(r[0].order.item, "Belt"); await put("o_a", r[0].order); assert.deepEqual((await go("/api/deleted")).j.orders, []); });
+test("photos: add once, list by order, read, delete, put back", async () => { const { go } = await start(), P = "photo-0001";
+  for (let i = 0; i < 2; i++) assert.equal((await go("/api/photos", "POST", photo(P, "a"))).status, 200);
+  await go("/api/photos", "POST", photo("photo-0002", "b")); await go("/api/photos", "POST", photo("photo-0003", "c"));
+  assert.deepEqual((await go("/api/photos?order=a&order=b")).j.photos.map(p => p.id), [P, "photo-0002"]);
+  assert.equal((await go("/api/photos/" + P)).j.jpeg, JPG); await go("/api/photos/" + P, "DELETE"); assert.equal((await go("/api/photos/" + P)).status, 404); assert.equal((await go("/api/photos?order=a")).j.photos.length, 0);
+  await go("/api/photos/" + P, "PUT"); assert.equal((await go("/api/photos/" + P)).j.jpeg, JPG); });
+test("photos: only real ones, and a limit for each order", async () => { const { e, go } = await start();
+  for (const bad of [{ full: "<svg>" + JPG }, { full: JPG + '"' }, { thumb: "x" }, { full: "/9j/" + "A".repeat(1_300_000) }, { w: 0 }, { order: "a/b" }, { id: "x" }]) assert.equal((await go("/api/photos", "POST", photo("photo-0001", "a", bad))).status, 400, JSON.stringify(bad).slice(0, 40));
+  for (let i = 0; i < 40; i++) await go("/api/photos", "POST", photo("photo-1" + String(i).padStart(3, "0"), "a")); assert.equal((await go("/api/photos", "POST", photo("photo-9999", "a"))).status, 409);
+  assert.equal((await worker.fetch(new Request(O + "/api/photos?order=a"), e)).status, 401); assert.equal((await worker.fetch(new Request(O + "/api/backups"), e)).status, 401); });
+test("photos are cleared 30 days after they or their order were deleted", async () => { const { e, go, put } = await start(), now = Date.now();
+  await put("o_a", { id: "a" }); await put("o_b", { id: "b" }); await go("/api/photos", "POST", photo("photo-000a", "a")); await go("/api/photos", "POST", photo("photo-000b", "b")); await go("/api/photos", "POST", photo("photo-00b2", "b"));
+  await go("/api/docs/o_a", "DELETE"); await go("/api/photos/photo-00b2", "DELETE"); const n = async () => (await e.FILES.prepare("SELECT COUNT(*) AS n FROM photo_data").first()).n;
+  await nightly(e, now + 29 * DAY); assert.equal(await n(), 3); await nightly(e, now + 31 * DAY); assert.equal(await n(), 1); assert.equal((await go("/api/photos?order=b")).j.photos.length, 1); });

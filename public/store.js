@@ -83,5 +83,10 @@
   } };
   const parts = { db: { collection: () => col }, user: { id: async () => "me" }, mcp, downloads, permissions: { state: async () => "granted", manage: async () => { location.href = "/check"; } } };
   window.claude = { use: async name => parts[name] ?? null };
+  window.lwKeep = {
+    backups: () => call("/api/backups"), backUp: why => call("/api/backups" + (why ? "?why=" + why : ""), { method: "POST" }), backup: id => call("/api/backups/" + encodeURIComponent(id)), deleted: () => call("/api/deleted"),
+    photos: ids => call("/api/photos?" + ids.map(i => "order=" + encodeURIComponent(i)).join("&")), addPhoto: p => call("/api/photos", send("POST", p)),
+    photo: id => call("/api/photos/" + id), dropPhoto: id => call("/api/photos/" + id, { method: "DELETE" }), backPhoto: id => call("/api/photos/" + id, { method: "PUT" }),
+  };
   window.lwSales = () => call("/api/sales");
 })();

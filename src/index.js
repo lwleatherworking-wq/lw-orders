@@ -3,6 +3,7 @@ import { getPass, forget, gql, missing, ShopifyError } from "./shopify.js";
 import { SCHEMA, okId, since, put, remove } from "./docs.js";
 import { glance } from "./glance.js";
 import { sales } from "./sales.js";
+import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto, readPhoto, setPhoto, okOrder, okPhoto } from "./keep.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -51,6 +52,17 @@ async function api(req, env, url) {
       return json({ rev: await put(env, id, JSON.stringify(body)) });
     }
   }
+  if (path === "/api/backups") return json(m === "POST" ? { id: await backUp(env, url.searchParams.get("why") === "restore" ? "restore" : "now") } : await listBackups(env));
+  if (path.startsWith("/api/backups/") && m === "GET") { const t = await readBackup(env, decodeURIComponent(path.slice(13))); return t ? raw(t) : json({ error: "That backup isn't there any more" }, 404); }
+  if (path === "/api/deleted") return raw(await deleted(env));
+  if (path === "/api/photos" && m === "GET") { const ids = url.searchParams.getAll("order"); return ids.length && ids.length <= 200 && ids.every(okOrder) ? json(await listPhotos(env, ids)) : json({ error: "Which order?" }, 400); }
+  if (path === "/api/photos" && m === "POST") { let p; try { p = await req.json(); } catch {} const r = await addPhoto(env, p); return json(r, r.status || 200); }
+  if (path.startsWith("/api/photos/")) {
+    const id = path.slice(12); if (!okPhoto(id)) return json({ error: "That isn't a photo" }, 400);
+    if (m === "DELETE") return json(await setPhoto(env, id, Date.now()));
+    if (m === "PUT") return json(await setPhoto(env, id, null));   // put back
+    const t = await readPhoto(env, id); return t ? raw(`{"jpeg":"${t}"}`) : json({ error: "That photo isn't there any more" }, 404);
+  }
   if (path === "/api/shopify" && m === "POST") {
     const { query, variables, change } = await req.json();
     if (!allowed(query, change)) return json({ error: "The app isn't allowed to do that in Shopify", code: "not_in_manifest" }, 403);
@@ -79,6 +91,7 @@ export async function status(env) {
 }
 
 export default {
+  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); },
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true });

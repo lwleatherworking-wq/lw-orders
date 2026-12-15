@@ -4,6 +4,8 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
+import android.content.ClipData;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -11,6 +13,7 @@ import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Base64;
 import android.util.Log;
 import android.view.Gravity;
@@ -47,13 +50,14 @@ public class MainActivity extends Activity {
     static final String HOST = "lw-orders.lwleatherworking.workers.dev";
     static final String HOME = "https://" + HOST + "/";
     private static final String RELEASES = "https://api.github.com/repos/lwleatherworking-wq/lw-orders/releases/latest";
-    private static final int OPEN_FILE = 1, SAVE_FILE = 2;
+    private static final int OPEN_FILE = 1, SAVE_FILE = 2, TAKE_PHOTO = 3;
 
-    private WebView web;
+    WebView web;
     private View cover;
     private LinearLayout offline;
     private boolean failed;
     private ValueCallback<Uri[]> chosen;
+    Uri shot;   // where the camera is putting a new photo
     private byte[] saving;
 
     @Override
@@ -139,16 +143,66 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (chosen != null) chosen.onReceiveValue(null);
                 chosen = cb;
-                Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*");
-                try {
-                    startActivityForResult(Intent.createChooser(i, "Choose a file"), OPEN_FILE);
-                    return true;
-                } catch (ActivityNotFoundException e) {
-                    chosen = null;
-                    return false;
-                }
+                shot = null;
+                boolean photos = p.getAcceptTypes().length > 0 && p.getAcceptTypes()[0].startsWith("image/");
+                boolean many = p.getMode() == FileChooserParams.MODE_OPEN_MULTIPLE;
+                if (!photos || Build.VERSION.SDK_INT < 29) { pickFiles(photos, many); return true; }
+                new AlertDialog.Builder(MainActivity.this)
+                        .setItems(new String[]{"Take a photo", "Choose photos"}, (d, w) -> { if (w == 0) takePhoto(); else pickFiles(true, many); })
+                        .setOnCancelListener(d -> give(null))
+                        .show();
+                return true;
             }
         });
+    }
+
+    private void pickFiles(boolean photos, boolean many) {
+        Intent i = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType(photos ? "image/*" : "*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, many);
+        try {
+            startActivityForResult(Intent.createChooser(i, photos ? "Choose photos" : "Choose a file"), OPEN_FILE);
+        } catch (ActivityNotFoundException e) {
+            give(null);
+            say("No app on this phone can choose files");
+        }
+    }
+
+    /** The phone's own camera app takes it. The picture is kept in the gallery too, in an LW Orders album. */
+    private void takePhoto() {
+        try {
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.Images.Media.DISPLAY_NAME, "LW " + System.currentTimeMillis() + ".jpg");
+            v.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+            v.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/LW Orders");
+            shot = getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v);
+            Intent i = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, shot)
+                    .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            i.setClipData(ClipData.newRawUri("", shot));
+            startActivityForResult(i, TAKE_PHOTO);
+        } catch (RuntimeException e) {
+            dropShot();
+            give(null);
+            say("Couldn't open the camera");
+        }
+    }
+
+    /** Clears the empty gallery entry if no photo was taken. */
+    private void dropShot() {
+        if (shot != null) try { getContentResolver().delete(shot, null, null); } catch (RuntimeException ignored) { }
+        shot = null;
+    }
+
+    private void give(Uri[] files) {
+        if (chosen != null) chosen.onReceiveValue(files);
+        chosen = null;
+    }
+
+    private static Uri[] picked(int result, Intent data) {
+        if (result != RESULT_OK || data == null) return null;
+        ClipData c = data.getClipData();
+        if (c == null || c.getItemCount() == 0) return data.getData() == null ? null : new Uri[]{data.getData()};
+        Uri[] out = new Uri[c.getItemCount()];
+        for (int i = 0; i < out.length; i++) out[i] = c.getItemAt(i).getUri();
+        return out;
     }
 
     /** The widget and alerts use the same sign-in as the page. */
@@ -262,9 +316,12 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int what, int result, Intent data) {
         super.onActivityResult(what, result, data);
-        if (what == OPEN_FILE && chosen != null) {
-            chosen.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
-            chosen = null;
+        if (what == OPEN_FILE) {
+            give(picked(result, data));
+        } else if (what == TAKE_PHOTO) {
+            if (result == RESULT_OK && shot != null) give(new Uri[]{shot});
+            else { dropShot(); give(null); }
+            shot = null;
         } else if (what == SAVE_FILE) {
             boolean ok = false;
             if (result == RESULT_OK && data != null && data.getData() != null && saving != null) {
