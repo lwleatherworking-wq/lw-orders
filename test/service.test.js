@@ -31,3 +31,6 @@ test("a withdrawn pass is renewed once", async () => { forget(); const seen = sh
   const s = await (await worker.fetch(req("/api/status", { headers: { cookie: c } }), e)).json(); assert.ok(s.every(x => x.ok)); assert.equal(seen.tokens, 2); });
 test("missing permissions are named", () => { assert.deepEqual(missing(["write_orders", "read_products"]).map(x => x[0]), ["read_customers", "write_draft_orders", "write_inventory", "read_locations"]); });
 test("the page lets the browser say where its own form came from", async () => { const r = await worker.fetch(req("/"), env()); assert.equal(r.headers.get("referrer-policy"), "same-origin"); });
+test("the check sees permissions approved since the last look", async () => { forget(); shop({ scope: "read_orders" }); const e = env(), c = (await login(e, e.APP_PASSCODE)).headers.get("set-cookie").split(";")[0];
+  const look = async () => (await (await worker.fetch(req("/api/status", { headers: { cookie: c } }), e)).json()).find(x => x.name === "Permissions").ok;
+  assert.equal(await look(), false); shop(); assert.equal(await look(), true); });

@@ -1,5 +1,5 @@
 import { signedIn, makeCookie, checkPasscode, tooMany } from "./auth.js";
-import { getPass, gql, missing, ShopifyError } from "./shopify.js";
+import { getPass, forget, gql, missing, ShopifyError } from "./shopify.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -16,6 +16,7 @@ export async function status(env) {
   const out = [], check = async (name, fn) => { try { out.push({ name, ok: true, note: await fn() || "" }); } catch (e) { out.push({ name, ok: false, note: e instanceof ShopifyError ? e.message : "Something went wrong: " + e.message }); } };
   await check("Online storage", async () => { await env.DB.prepare("SELECT 1").first(); return "Ready"; });
   let pass = null;
+  forget();   // a pass keeps the permissions it was given, so ask for a new one to see the latest
   await check("Shopify connection", async () => { pass = await getPass(env); return "Connected"; });
   if (!pass) return out;
   const gaps = missing(pass.scopes);
