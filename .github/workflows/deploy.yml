@@ -15,15 +15,11 @@ jobs:
       SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
       SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 22, cache: npm }
-      - name: Check the secrets are there
-        run: |
-          gone=""
-          for k in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID APP_PASSCODE SHOPIFY_CLIENT_ID SHOPIFY_CLIENT_SECRET; do [ -n "${!k}" ] || gone="$gone $k"; done
-          if [ -n "$gone" ]; then echo "::error::Missing from Settings > Secrets and variables > Actions:$gone"; exit 1; fi
-          if [ "${#APP_PASSCODE}" -lt 12 ]; then echo "::error::APP_PASSCODE needs at least 12 characters"; exit 1; fi
+      - name: Check the keys
+        run: node scripts/check-keys.mjs
       - run: npm ci
       - run: npm test
       - name: Publish
