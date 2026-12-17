@@ -388,6 +388,10 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .add-row{display:flex;gap:8px;flex-wrap:wrap}
 @media (max-width:700px){.lb-body{grid-template-columns:1fr}.lb-card{padding:14px}.lb-prev{min-height:160px}}
 /* shop pictures */
+.orow{grid-template-columns:128px minmax(0,1.6fr) minmax(0,1fr) 130px 100px 100px 64px}
+.opic{width:64px;align-self:start;justify-self:end}.opic img{width:64px;height:64px;object-fit:cover;display:block;border-radius:6px;border:1px solid var(--line);background:var(--bg)}
+.opic:empty{height:0}
+@media (max-width:760px){.orow{grid-template-columns:minmax(0,1fr) auto}.orow .num{grid-column:1;grid-row:1}.opic{grid-column:2;grid-row:1}}
 .pic{width:56px;height:56px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--bg);overflow:hidden;flex:none;display:block}.pic img{width:100%;height:100%;object-fit:cover;display:block}
 .items li:has(.pic)>span:nth-child(2){flex:1;min-width:0}
 .jitem:has(.pic){grid-template-columns:44px 84px minmax(0,1fr) auto;gap:10px}.jitem .pic{width:84px;height:84px}

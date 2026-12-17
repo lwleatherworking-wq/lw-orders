@@ -301,6 +301,11 @@ function renderActive(){
   ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
    `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app on the Setup page, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Setup</button></div>"}</div>`}`;
 }
+// The shop's picture of the first item that has one, or else the first photo you added
+function rowPic(o){
+  const i=((o.shopify&&o.shopify.items)||[]).find(x=>picOk(x.img)),p=i?null:phShown(o.id)[0];
+  return i?`<img alt="" loading="lazy" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:"";
+}
 function orderRow(o){
   const t=totals(o),d=dueInfo(o);
   return `<button class="orow ${d.cls}" data-act="open" data-id="${o.id}">
@@ -310,6 +315,7 @@ function orderRow(o){
     <span><span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
     <span class="money">${isFinite(t.total)?gbp0(t.total):"—"}<small>${t.hasAgreed?"agreed":"suggested"}</small></span>
     <span class="money">${t.balance>0.005?gbp(t.balance):"Paid"}<small>${t.balance>0.005?"to collect":"in full"}</small></span>
+    <span class="opic" data-thumb="${esc(o.id)}">${rowPic(o)}</span>
   </button>`;
 }
 
@@ -1879,10 +1885,11 @@ function phTiles(id,add){
 }
 // Only the photo boxes are redrawn, so nothing being typed is disturbed
 function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(el.dataset.photos===id)el.innerHTML=phTiles(id,!!el.dataset.add)});
-  document.querySelectorAll("[data-phsec]").forEach(el=>{if(el.dataset.phsec===id)el.hidden=!phList(id).length})}
+  document.querySelectorAll("[data-phsec]").forEach(el=>{if(el.dataset.phsec===id)el.hidden=!phList(id).length});
+  document.querySelectorAll("[data-thumb]").forEach(el=>{const o=el.dataset.thumb===id&&db.orders.find(x=>x.id===id);if(o)el.innerHTML=rowPic(o)})}
 async function phNeed(){
   if(!window.lwKeep||P.mode!=="online"||PH.busy)return;
-  const ids=[...new Set([...document.querySelectorAll("[data-photos]")].map(e=>e.dataset.photos))].filter(id=>Date.now()-(PH.at.get(id)||0)>60000).slice(0,100);
+  const ids=[...new Set([...document.querySelectorAll("[data-photos],[data-thumb]")].filter(e=>e.dataset.photos||!e.firstChild).map(e=>e.dataset.photos||e.dataset.thumb))].filter(id=>Date.now()-(PH.at.get(id)||0)>60000).slice(0,100);
   if(!ids.length)return;PH.busy=true;const now=Date.now();ids.forEach(id=>PH.at.set(id,now));
   try{const r=await lwKeep.photos(ids),got=new Map(ids.map(id=>[id,[]]));
     r.photos.forEach(p=>got.get(p.ord).push(p));
@@ -1953,7 +1960,7 @@ document.getElementById("photoFile").addEventListener("change",e=>{const f=[...e
 document.addEventListener("keydown",e=>{if(!PH.open)return;if(e.key==="Escape")phClose();else if(e.key==="ArrowLeft")phStep(-1);else if(e.key==="ArrowRight")phStep(1)});
 document.addEventListener("click",e=>{if(e.target.id==="photoModal")phClose()});
 // No signal, or the picture has gone from Shopify: leave it out rather than show a broken one
-document.addEventListener("error",e=>{const p=e.target.closest&&e.target.closest(".pic");if(p)p.remove()},true);
+document.addEventListener("error",e=>{const p=e.target.closest&&e.target.closest(".pic");if(p)p.remove();else if(e.target.closest&&e.target.closest(".opic"))e.target.remove()},true);
 // On the PC: drop pictures on the Photos box
 for(const t of ["dragover","dragleave","drop"])document.addEventListener(t,e=>{const s=e.target.closest&&e.target.closest("[data-phdrop]");if(!s||!e.dataTransfer||![...e.dataTransfer.types].includes("Files"))return;
   e.preventDefault();s.classList.toggle("drop",t==="dragover");if(t==="drop"&&e.dataTransfer.files.length)phAdd(s.dataset.phdrop,[...e.dataTransfer.files])});
