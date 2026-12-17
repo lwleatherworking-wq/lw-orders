@@ -36,7 +36,7 @@ final class Alerts {
             PendingIntent tap = PendingIntent.getActivity(c, 0, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
             Notification.Builder locked = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_alert).setContentTitle(c.getString(R.string.new_order));
             Notification n = new Notification.Builder(c, CHANNEL).setSmallIcon(R.drawable.ic_alert).setColor(0xFFF05020)
-                    .setContentTitle(c.getString(R.string.new_order) + " " + o.num)
+                    .setContentTitle(c.getString(R.string.new_order) + " " + o.num + (o.value().isEmpty() ? "" : " · " + o.value()))
                     .setContentText(o.title() + (o.who.isEmpty() ? "" : " · " + o.who))
                     .setStyle(new Notification.BigTextStyle().bigText(o.title() + (o.size.isEmpty() ? "" : "\n" + o.size) + (o.who.isEmpty() ? "" : "\n" + o.who)))
                     .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(locked.build())   // a locked phone shows no names

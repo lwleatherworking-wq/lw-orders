@@ -17,6 +17,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 
 /** The open orders as the widget and alerts see them: fetched from the online service, and kept for when there's no signal. */
@@ -24,9 +25,12 @@ final class Orders {
     static final class Order {
         String id, key, num, status, who, what, size;
         int qty, more;
+        double total;   // what the customer paid, postage included. 0 if unknown
         LocalDate due;
 
         String title() { return (qty > 1 ? qty + " × " : "") + what + (more > 0 ? " +" + more : ""); }
+
+        String value() { return total > 0 ? String.format(Locale.UK, "£%,.2f", total) : ""; }
 
         /** Days left: negative is late, null has no date. */
         Integer days() { return due == null ? null : (int) ChronoUnit.DAYS.between(LocalDate.now(), due); }
@@ -46,6 +50,7 @@ final class Orders {
                 o.id = j.optString("id"); o.key = j.optString("key"); o.num = j.optString("num"); o.status = j.optString("status");
                 o.who = j.optString("who"); o.what = j.optString("what"); o.size = j.optString("size");
                 o.qty = j.optInt("qty", 1); o.more = j.optInt("more");
+                o.total = j.isNull("total") ? 0 : j.optDouble("total", 0);
                 String d = j.optString("due");
                 try { o.due = d.isEmpty() || d.equals("null") ? null : LocalDate.parse(d); } catch (RuntimeException e) { o.due = null; }
                 out.add(o);

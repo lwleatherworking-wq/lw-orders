@@ -5,14 +5,14 @@ const addDays = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n * 864e5)
 const list = v => (Array.isArray(v) ? v : []);
 const srcOf = o => list(o.tags).includes("etsy-sync") || /etsy/i.test(o.app?.name || "") ? "etsy" : { web: "web", pos: "pos", shopify_draft_order: "draft" }[o.sourceName] || "other";
 
-const OPEN = `query($q:String){ orders(first:100, query:$q, sortKey:CREATED_AT, reverse:true){ nodes{ id name createdAt cancelledAt sourceName tags app{ name } displayFulfillmentStatus customer{ displayName } shippingAddress{ name } lineItems(first:10){ nodes{ title variantTitle quantity } } } pageInfo{ hasNextPage } } }`;
+const OPEN = `query($q:String){ orders(first:100, query:$q, sortKey:CREATED_AT, reverse:true){ nodes{ id name createdAt cancelledAt sourceName tags app{ name } displayFulfillmentStatus totalPriceSet{ shopMoney{ amount } } customer{ displayName } shippingAddress{ name } lineItems(first:10){ nodes{ title variantTitle quantity } } } pageInfo{ hasNextPage } } }`;
 
 const CHECK = `query($ids:[ID!]!){ nodes(ids:$ids){ ... on Order{ id cancelledAt displayFulfillmentStatus } } }`;
 
 export async function glance(env) {
   const [mine, known, metaRow] = await Promise.all([
     env.DB.prepare(`SELECT json_extract(body,'$.id') AS id, json_extract(body,'$.num') AS num, json_extract(body,'$.status') AS status, json_extract(body,'$.due') AS due, json_extract(body,'$.item') AS item, json_extract(body,'$.qty') AS qty,
-      json_extract(body,'$.customer.name') AS who, json_extract(body,'$.shopify.id') AS shop, json_extract(body,'$.shopify.items') AS items, json_extract(body,'$.shopify.fulfilledSeen') AS sent, json_array_length(body,'$.extras') AS extras
+      json_extract(body,'$.customer.name') AS who, json_extract(body,'$.shopify.id') AS shop, json_extract(body,'$.shopify.items') AS items, json_extract(body,'$.shopify.total') AS total, json_extract(body,'$.shopify.fulfilledSeen') AS sent, json_array_length(body,'$.extras') AS extras
       FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.status') NOT IN ${CLOSED}`).all(),
     env.DB.prepare("SELECT json_extract(body,'$.shopify.id') AS shop FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.shopify.id') IS NOT NULL").all(),
     env.DB.prepare("SELECT json_extract(body,'$.sync') AS sync, json_extract(body,'$.settings.running') AS running FROM docs WHERE id = 'meta'").first()]);
@@ -27,12 +27,12 @@ export async function glance(env) {
   const row = (o, items) => ({ ...o, what: items[0]?.title || o.item || "Untitled order", size: items[0]?.variant || "", qty: items.length ? items[0].qty || 1 : o.qty || 1, more: Math.max(0, items.length - 1) + (o.extras || 0) });
   const rows = mine.results
     .filter(o => !(o.shop && gone.has(tail(o.shop))))   // sent or cancelled in Shopify since the app was last open
-    .map(o => row({ id: o.id, key: o.shop ? tail(o.shop) : "", num: o.num, status: o.status, due: o.due || "", who: (o.who || "").trim(), item: o.item, qty: o.qty, extras: o.extras }, JSON.parse(o.items || "[]")));
+    .map(o => row({ id: o.id, key: o.shop ? tail(o.shop) : "", num: o.num, status: o.status, due: o.due || "", who: (o.who || "").trim(), item: o.item, qty: o.qty, extras: o.extras, total: o.total ?? null }, JSON.parse(o.items || "[]")));
   const have = new Set(known.results.map(k => tail(k.shop))), skip = new Set(list(sync.dismissed).map(tail)), from = { etsy: true, web: true, ...(sync.sources || {}) };
   for (const o of open) {
     const id = tail(o.id), day = o.createdAt.slice(0, 10);
     if (o.cancelledAt || have.has(id) || skip.has(id) || !from[srcOf(o)] || (sync.since && day < sync.since)) continue;
-    rows.push(row({ id, key: id, num: o.name, status: "new", due: addDays(day, Number(sync.leadDays ?? 7) || 0), who: (o.customer?.displayName || o.shippingAddress?.name || "").trim(), item: "", qty: 1, extras: 0 },
+    rows.push(row({ id, key: id, num: o.name, status: "new", due: addDays(day, Number(sync.leadDays ?? 7) || 0), who: (o.customer?.displayName || o.shippingAddress?.name || "").trim(), item: "", qty: 1, extras: 0, total: Number(o.totalPriceSet?.shopMoney?.amount) || null },
       o.lineItems.nodes.map(l => ({ title: l.title, variant: l.variantTitle === "Default Title" ? "" : l.variantTitle || "", qty: l.quantity }))));
   }
   const show = list(run.st).length ? run.st : ["new", "deposit", "making", "ready"], pos = new Map(list(run.order).map((id, i) => [id, i])), at = o => pos.get(o.id) ?? 1e9, n = o => +String(o.num).replace(/\D/g, "") || 0;

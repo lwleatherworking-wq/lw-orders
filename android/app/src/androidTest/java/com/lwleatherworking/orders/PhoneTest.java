@@ -48,7 +48,7 @@ public class PhoneTest extends Instrumentation {
     }
 
     private static String order(String id, String who, String what, String size, int qty, int more, String due, String status) {
-        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + "}";
+        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + ",\"total\":1234.5}";
     }
 
     @Override public void onStart() {
@@ -173,6 +173,10 @@ public class PhoneTest extends Instrumentation {
         Alerts.show(c, Orders.saved(c).subList(1, 2));
         Thread.sleep(1500);
         check(c.getSystemService(NotificationManager.class).getActiveNotifications().length == 1, "no alert");
+        android.app.Notification al = c.getSystemService(NotificationManager.class).getActiveNotifications()[0].getNotification();
+        check("New order #102 · £1,234.50".equals(String.valueOf(al.extras.getCharSequence("android.title"))), "alert heading: " + al.extras.getCharSequence("android.title"));
+        check("Test Wallet · Al Example".equals(String.valueOf(al.extras.getCharSequence("android.text"))), "alert text: " + al.extras.getCharSequence("android.text"));
+        check(!String.valueOf(al.publicVersion.extras.getCharSequence("android.title")).contains("£"), "the locked screen shows the value");
         runOnMainSync(() -> a.moveTaskToBack(true));   // leaving the app refreshes the widget
         Thread.sleep(6000);
         host.deleteAppWidgetId(id);
