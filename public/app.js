@@ -305,7 +305,7 @@ function orderRow(o){
   const t=totals(o),d=dueInfo(o);
   return `<button class="orow ${d.cls}" data-act="open" data-id="${o.id}">
     <span class="num">${o.num}${o.example?'<span class="tag-ex">example</span>':""}${o.shopify?`<br><span class="src src-${o.shopify.src}">${SRC[o.shopify.src].label}</span>`:""}</span>
-    <span><span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span><br><span class="cust">${esc(o.customer.name)||"No customer yet"}</span></span>
+    <span><span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span><br><span class="cust">${esc(o.customer.name)||"No customer yet"}</span>${o.customer.address&&String(o.customer.address).trim()?`<span class="addr">${esc(o.customer.address)}</span>`:""}</span>
     <span class="due ${d.cls}">${d.txt}</span>
     <span><span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
     <span class="money">${isFinite(t.total)?gbp0(t.total):"—"}<small>${t.hasAgreed?"agreed":"suggested"}</small></span>
