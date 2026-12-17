@@ -12,4 +12,7 @@
         <TextView android:id="@+id/size" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/ink" android:maxLines="1" android:ellipsize="end" />
         <TextView android:id="@+id/who" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="13sp" android:textColor="@color/soft" android:maxLines="1" android:ellipsize="end" />
     </LinearLayout>
+    <!-- On Android 12 and later the corners follow the background's -->
+    <ImageView android:id="@+id/pic" android:layout_width="48dp" android:layout_height="48dp" android:layout_marginStart="10dp" android:layout_gravity="top" android:scaleType="centerCrop"
+        android:background="@drawable/tag_plain" android:clipToOutline="true" android:importantForAccessibility="no" android:visibility="gone" />
 </LinearLayout>

@@ -3,7 +3,7 @@ import { getPass, forget, gql, missing, ShopifyError } from "./shopify.js";
 import { SCHEMA, okId, since, put, remove } from "./docs.js";
 import { glance } from "./glance.js";
 import { sales } from "./sales.js";
-import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto, readPhoto, setPhoto, okOrder, okPhoto } from "./keep.js";
+import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto, readPhoto, readThumb, setPhoto, okOrder, okPhoto } from "./keep.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -61,7 +61,7 @@ async function api(req, env, url) {
     const id = path.slice(12); if (!okPhoto(id)) return json({ error: "That isn't a photo" }, 400);
     if (m === "DELETE") return json(await setPhoto(env, id, Date.now()));
     if (m === "PUT") return json(await setPhoto(env, id, null));   // put back
-    const t = await readPhoto(env, id); return t ? raw(`{"jpeg":"${t}"}`) : json({ error: "That photo isn't there any more" }, 404);
+    const t = await (url.searchParams.has("small") ? readThumb : readPhoto)(env, id); return t ? raw(`{"jpeg":"${t}"}`) : json({ error: "That photo isn't there any more" }, 404);
   }
   if (path === "/api/shopify" && m === "POST") {
     const { query, variables, change } = await req.json();

@@ -23,7 +23,7 @@ import java.util.Set;
 /** The open orders as the widget and alerts see them: fetched from the online service, and kept for when there's no signal. */
 final class Orders {
     static final class Order {
-        String id, key, num, status, who, what, size;
+        String id, key, num, status, who, what, size, pic;
         int qty, more;
         double total;   // what the customer paid, postage included. 0 if unknown
         LocalDate due;
@@ -48,7 +48,7 @@ final class Orders {
                 JSONObject j = a.getJSONObject(i);
                 Order o = new Order();
                 o.id = j.optString("id"); o.key = j.optString("key"); o.num = j.optString("num"); o.status = j.optString("status");
-                o.who = j.optString("who"); o.what = j.optString("what"); o.size = j.optString("size");
+                o.who = j.optString("who"); o.what = j.optString("what"); o.size = j.optString("size"); o.pic = j.optString("pic");
                 o.qty = j.optInt("qty", 1); o.more = j.optInt("more");
                 o.total = j.isNull("total") ? 0 : j.optDouble("total", 0);
                 String d = j.optString("due");
@@ -90,6 +90,7 @@ final class Orders {
             for (Order o : saved(c))
                 if (!o.key.isEmpty() && seen.add(o.key) && !first && o.status.equals("new")) fresh.add(o);
             p.edit().putStringSet("seen", seen).apply();
+            Pictures.fetch(c, saved(c), cookie);
         } catch (Exception e) {
             p.edit().putString("state", "late").apply();
         } finally {

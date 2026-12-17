@@ -21,6 +21,7 @@ import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.time.LocalDate;
+import java.util.List;
 
 /** Opens the app on a virtual phone, places the widget, taps an order and raises an alert. Made-up orders only. */
 public class PhoneTest extends Instrumentation {
@@ -48,7 +49,7 @@ public class PhoneTest extends Instrumentation {
     }
 
     private static String order(String id, String who, String what, String size, int qty, int more, String due, String status) {
-        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + ",\"total\":1234.5}";
+        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + ",\"total\":1234.5,\"pic\":\"" + (id.equals("104") ? "" : "photo:test" + id) + "\"}";
     }
 
     @Override public void onStart() {
@@ -151,18 +152,45 @@ public class PhoneTest extends Instrumentation {
         });
         check(appears(v[0], "sign in"), "the signed-out widget doesn't ask you to sign in");
         LocalDate t = LocalDate.now();
+        StringBuilder many = new StringBuilder();   // a busy month, to be sure the widget can carry all the pictures
+        for (int i = 200; i < 240; i++) many.append(",").append(order("" + i, "Busy Example", "Test Item " + i, "", 1, 0, t.plusDays(20).toString(), "new"));
         Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).putString("list", "["
                 + order("101", "Sam Example", "Test Belt", "Small", 2, 1, t.minusDays(2).toString(), "making") + ","
                 + order("102", "Al Example", "Test Wallet", "", 1, 0, t.plusDays(2).toString(), "new") + ","
                 + order("103", "", "Test Case with a really long name that has to be cut short", "Black", 32, 0, t.plusDays(12).toString(), "ready") + ","
-                + order("104", "Jo Example", "Test Strap", "", 1, 0, "null", "new") + "]").commit();
+                + order("104", "Jo Example", "Test Strap", "", 1, 0, "null", "new") + many + "]").commit();
+        File pics = new File(c.getCacheDir(), "pictures");
+        pics.mkdirs();
+        for (Orders.Order o : Orders.saved(c)) if (!o.pic.isEmpty()) {   // noisy, so they're as big as real ones
+            Bitmap b = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888);
+            java.util.Random rnd = new java.util.Random(o.id.hashCode());
+            int hue = android.graphics.Color.HSVToColor(new float[]{rnd.nextInt(360), .6f, .7f});
+            for (int x = 0; x < 300; x++) for (int y = 0; y < 200; y++) b.setPixel(x, y, hue + rnd.nextInt(40));
+            java.io.ByteArrayOutputStream s = new java.io.ByteArrayOutputStream();
+            b.compress(Bitmap.CompressFormat.PNG, 100, s);
+            Pictures.save(c, o.pic, s.toByteArray());
+        }
         OrdersWidget.redraw(c);
         appears(v[0], "Test Strap");
         Thread.sleep(1500);
         picture("2-widget.png");
-        for (String s : new String[]{"4 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
+        for (String s : new String[]{"44 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
 
         int[] at = new int[2];
+        for (String[] w : new String[][]{{"Test Wallet", "yes"}, {"Test Strap", ""}}) {
+            View r = find(v[0], w[0]);
+            while (r != null && r.getId() != R.id.row) r = (View) r.getParent();
+            android.widget.ImageView im = r == null ? null : r.findViewById(R.id.pic);
+            check(im != null && (im.isShown() && im.getDrawable() != null) == !w[1].isEmpty(), "picture on " + w[0]);
+        }
+        // A real picture from the shop's own site
+        Orders.Order real = new Orders.Order();
+        real.pic = Pictures.SHOP + "s/files/1/0950/6262/2545/files/CarloCase1.webp?v=1784723599";
+        List<Orders.Order> all = Orders.saved(c);
+        all.add(real);
+        Pictures.fetch(c, all, "");
+        check(Pictures.get(c, real.pic) != null && Pictures.get(c, real.pic).getWidth() == 128, "couldn't fetch a shop picture");
+
         View row = find(v[0], "Test Wallet");
         row.getLocationOnScreen(at);
         getUiAutomation().executeShellCommand("input tap " + (at[0] + 30) + " " + (at[1] + row.getHeight() / 2)).close();   // a real touch

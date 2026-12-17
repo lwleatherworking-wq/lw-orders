@@ -73,4 +73,10 @@ export async function addPhoto(env, p, now = Date.now()) {
   return { id: p.id, at: now };
 }
 export async function readPhoto(env, id) { return (await (await files(env)).prepare("SELECT d.body FROM photo_data d JOIN photos p ON p.id = d.id WHERE d.id = ? AND p.gone IS NULL").bind(id).first())?.body ?? null; }
+// The first photo on each of these orders, for the widget
+export async function firstPhotos(env, orders) {
+  const { results } = await (await files(env)).prepare("SELECT id, ord FROM photos WHERE gone IS NULL AND ord IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC").bind(JSON.stringify(orders)).all();
+  return new Map(results.map(p => [p.ord, p.id]));
+}
+export async function readThumb(env, id) { return (await (await files(env)).prepare("SELECT thumb FROM photos WHERE id = ? AND gone IS NULL").bind(id).first())?.thumb ?? null; }
 export async function setPhoto(env, id, gone) { await (await files(env)).prepare("UPDATE photos SET gone = ? WHERE id = ?").bind(gone, id).run(); return { ok: true }; }

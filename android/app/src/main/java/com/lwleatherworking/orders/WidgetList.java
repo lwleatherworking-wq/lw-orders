@@ -2,6 +2,7 @@ package com.lwleatherworking.orders;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.view.View;
 import android.widget.RemoteViews;
 import android.widget.RemoteViewsService;
@@ -44,6 +45,9 @@ public class WidgetList extends RemoteViewsService {
             v.setViewVisibility(R.id.size, o.size.isEmpty() ? View.GONE : View.VISIBLE);
             String stage = o.status.equals("making") ? " · In progress" : o.status.equals("ready") ? " · Ready" : o.status.equals("deposit") ? " · Deposit paid" : "";
             v.setTextViewText(R.id.who, (o.who.isEmpty() ? "" : o.who + " · ") + o.num + stage);
+            Bitmap pic = Pictures.get(c, o.pic);
+            v.setViewVisibility(R.id.pic, pic == null ? View.GONE : View.VISIBLE);
+            if (pic != null) v.setImageViewBitmap(R.id.pic, pic);
             v.setOnClickFillInIntent(R.id.row, new Intent().putExtra("order", o.id));
             return v;
         }

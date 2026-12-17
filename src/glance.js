@@ -1,13 +1,16 @@
 // What the phone's widget and alerts show: open orders in your running order, including any that arrived since the app was last open.
 import { gql } from "./shopify.js";
+import { firstPhotos } from "./keep.js";
 const CLOSED = "('completed','cancelled')", tail = id => String(id || "").split("/").pop();
 const addDays = (day, n) => new Date(Date.parse(day + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 const list = v => (Array.isArray(v) ? v : []);
 const srcOf = o => list(o.tags).includes("etsy-sync") || /etsy/i.test(o.app?.name || "") ? "etsy" : { web: "web", pos: "pos", shopify_draft_order: "draft" }[o.sourceName] || "other";
 
-const OPEN = `query($q:String){ orders(first:100, query:$q, sortKey:CREATED_AT, reverse:true){ nodes{ id name createdAt cancelledAt sourceName tags app{ name } displayFulfillmentStatus totalPriceSet{ shopMoney{ amount } } customer{ displayName } shippingAddress{ name } lineItems(first:10){ nodes{ title variantTitle quantity } } } pageInfo{ hasNextPage } } }`;
+const OPEN = `query($q:String){ orders(first:100, query:$q, sortKey:CREATED_AT, reverse:true){ nodes{ id name createdAt cancelledAt sourceName tags app{ name } displayFulfillmentStatus totalPriceSet{ shopMoney{ amount } } customer{ displayName } shippingAddress{ name } lineItems(first:10){ nodes{ title variantTitle quantity image{ url } } } } pageInfo{ hasNextPage } } }`;
 
 const CHECK = `query($ids:[ID!]!){ nodes(ids:$ids){ ... on Order{ id cancelledAt displayFulfillmentStatus } } }`;
+
+const shopPic = u => typeof u === "string" && /^https:\/\/cdn\.shopify\.com\/[^\s"'<>]+$/.test(u);
 
 export async function glance(env) {
   const [mine, known, metaRow] = await Promise.all([
@@ -24,7 +27,7 @@ export async function glance(env) {
   // Not in Shopify's open list isn't proof: it may be on hold, or too old for us to see. Only hide what Shopify says was sent or cancelled
   const gone = new Set(), ask = live ? mine.results.filter(o => !o.sent && /^gid:\/\/shopify\/Order\/\d+$/.test(o.shop || "") && !openIds.has(tail(o.shop))).map(o => o.shop).slice(0, 100) : [];
   if (ask.length) try { for (const o of list((await gql(env, CHECK, { ids: ask })).data?.nodes)) if (o?.id && (o.cancelledAt || o.displayFulfillmentStatus === "FULFILLED")) gone.add(tail(o.id)); } catch (e) { console.error(e); }
-  const row = (o, items) => ({ ...o, what: items[0]?.title || o.item || "Untitled order", size: items[0]?.variant || "", qty: items.length ? items[0].qty || 1 : o.qty || 1, more: Math.max(0, items.length - 1) + (o.extras || 0) });
+  const row = (o, items) => ({ ...o, what: items[0]?.title || o.item || "Untitled order", size: items[0]?.variant || "", qty: items.length ? items[0].qty || 1 : o.qty || 1, more: Math.max(0, items.length - 1) + (o.extras || 0), pic: items.find(i => shopPic(i.img))?.img || "" });
   const rows = mine.results
     .filter(o => !(o.shop && gone.has(tail(o.shop))))   // sent or cancelled in Shopify since the app was last open
     .map(o => row({ id: o.id, key: o.shop ? tail(o.shop) : "", num: o.num, status: o.status, due: o.due || "", who: (o.who || "").trim(), item: o.item, qty: o.qty, extras: o.extras, total: o.total ?? null }, JSON.parse(o.items || "[]")));
@@ -33,9 +36,12 @@ export async function glance(env) {
     const id = tail(o.id), day = o.createdAt.slice(0, 10);
     if (o.cancelledAt || have.has(id) || skip.has(id) || !from[srcOf(o)] || (sync.since && day < sync.since)) continue;
     rows.push(row({ id, key: id, num: o.name, status: "new", due: addDays(day, Number(sync.leadDays ?? 7) || 0), who: (o.customer?.displayName || o.shippingAddress?.name || "").trim(), item: "", qty: 1, extras: 0, total: Number(o.totalPriceSet?.shopMoney?.amount) || null },
-      o.lineItems.nodes.map(l => ({ title: l.title, variant: l.variantTitle === "Default Title" ? "" : l.variantTitle || "", qty: l.quantity }))));
+      o.lineItems.nodes.map(l => ({ title: l.title, variant: l.variantTitle === "Default Title" ? "" : l.variantTitle || "", qty: l.quantity, img: l.image?.url }))));
   }
   const show = list(run.st).length ? run.st : ["new", "deposit", "making", "ready"], pos = new Map(list(run.order).map((id, i) => [id, i])), at = o => pos.get(o.id) ?? 1e9, n = o => +String(o.num).replace(/\D/g, "") || 0;
   const orders = rows.filter(o => show.includes(o.status)).sort((a, b) => at(a) - at(b) || (a.due || "9999").localeCompare(b.due || "9999") || n(a) - n(b));
+  // No shop picture: the first photo you added. The widget manages without if that can't be read
+  const bare = orders.filter(o => !o.pic).map(o => o.id);
+  if (bare.length) try { const p = await firstPhotos(env, bare); for (const o of orders) if (!o.pic && p.has(o.id)) o.pic = "photo:" + p.get(o.id); } catch (e) { console.error(e); }
   return { live, orders: orders.map(({ item, extras, ...o }) => o) };
 }
