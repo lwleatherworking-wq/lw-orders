@@ -1516,17 +1516,82 @@ function renderRestock(){
     <div class="runacts">${STOCK&&L.length&&k!=="skip"&&k!=="all"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
     ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
   if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
-  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l} · ${R[f].length}</button>`;
+  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"?"":` · ${R[f].length}`}</button>`;
+  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}${chip("count","Stock count")}</div>`;
+  if(k==="count")return head+chips+ccHtml();
   const hint={now:"Low in stock and selling, or needed for an open order.",slow:`Low in stock, but none sold in the last ${stDays()} days. Add the ones you want to make.`,all:"Every item Shopify counts stock for.",skip:"Items you've chosen not to restock, such as made-to-order ones."}[k];
   const none={now:"Nothing to restock",slow:"Nothing here",all:"No items match",skip:"Nothing skipped"}[k];
   return head+`<div class="rsbar"><div><label for="rs-at">Flag when stock is</label><select id="rs-at" data-rscfg="at">${opt(0,10,c.at,i=>i?`${i} or fewer`:"None left")}</select></div>
     <div><label for="rs-to">Keep at least</label><select id="rs-to" data-rscfg="to">${opt(1,20,c.to,i=>`${i} of each`)}</select></div>
     <p>Best sellers are topped up to about a month of sales if that's more. Type in Keep to set your own level for an item, or in Make to change how many.</p></div>
-  <div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}</div>
+  ${chips}
   ${k==="all"?`<p><input class="search" type="search" id="rsSearch" placeholder="Search items or SKU" aria-label="Search stock" value="${esc(view.rsq||"")}"></p>`:""}
   <p class="muted">${k==="now"||k==="slow"?`<strong id="rsSum" style="color:var(--ink)">${rsSum(L)}</strong>. `:""}${hint}</p>
   ${L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
   ${k==="now"&&(STOCK.loose||STOCK.untracked||!STOCK.sales)?`<p class="hint" style="margin-top:14px">${[!STOCK.sales?"Sales figures couldn't be read, so every low item is listed here.":"",STOCK.loose?`${STOCK.loose} more sold in ${stDays()} days weren't linked to a shop item (custom orders, or Etsy items that don't match), so they aren't counted here.`:"",STOCK.untracked?`${STOCK.untracked} item option${STOCK.untracked===1?" isn't":"s aren't"} checked because Shopify isn't counting their stock.`:""].filter(Boolean).join(" ")}</p>`:""}`;
+}
+/* ---------- Stock count: type what's on the shelf, then send the differences to Shopify ---------- */
+// Counts are kept on this device until sent, so a count can be done over several sittings
+const KEY_COUNT="lwOrders.count.v1";let CC={};try{CC=JSON.parse(localStorage.getItem(KEY_COUNT)||"{}")||{}}catch(_){CC={}}
+const ccKeep=()=>{try{localStorage.setItem(KEY_COUNT,JSON.stringify(CC))}catch(_){}};
+// Each count remembers Shopify's figure when it was typed, so a sale in between is caught
+const ccDiff=()=>STOCK?STOCK.v.filter(x=>CC[x.id]&&CC[x.id].n!==rsShelf(x)):[];
+function ccList(){const q=(view.ccq||"").trim().toLowerCase(),f=view.ccf||"all";
+  return STOCK.v.filter(x=>(!q||(rsName(x)+" "+x.sku).toLowerCase().includes(q))&&(f==="all"||(f==="todo"?!CC[x.id]:f==="done"?!!CC[x.id]:CC[x.id]&&CC[x.id].n!==rsShelf(x))))
+    .sort((a,b)=>a.p.localeCompare(b.p)||a.t.localeCompare(b.t,undefined,{numeric:true}))}
+function ccRow(x){const c=CC[x.id],id=esc(x.id),d=c?c.n-rsShelf(x):0;
+  return `<div class="cc ${c?(d?"diff":"same"):""}"><div class="what"><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}<small>Shopify has ${rsShelf(x)}${x.com?` · ${x.com} of them for open orders`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div>
+    <div><label for="cc-${id}">Counted</label><input type="number" inputmode="numeric" min="0" step="1" id="cc-${id}" data-cc="${id}" value="${c?c.n:""}"></div>
+    <div class="ccd" id="ccd-${id}">${ccNote(x)}</div></div>`}
+function ccNote(x){const c=CC[x.id];if(!c)return "";const d=c.n-rsShelf(x);return d?`<strong>${d>0?"+":""}${d}</strong>`:"✓"}
+function ccSumText(){const t=STOCK.v.length,n=STOCK.v.filter(x=>CC[x.id]).length,d=ccDiff().length;return `${n} of ${t} counted · ${d} to change`}
+function ccHtml(){
+  const L=ccList(),D=ccDiff(),f=view.ccf||"all",fb=(v,l)=>`<option value="${v}" ${f===v?"selected":""}>${l}</option>`;
+  return `<div class="rsbar"><p style="flex:1 1 100%;margin:0">Count what's on your shelf and type it in, including anything made for an order but not posted yet. Leave an item blank to keep Shopify's figure. Your counts stay on this device until you send them.</p>
+    <div style="flex:1 1 240px"><label for="ccSearch">Find</label><input class="search" type="search" id="ccSearch" placeholder="Item or SKU" value="${esc(view.ccq||"")}"></div>
+    <div><label for="ccShow">Show</label><select id="ccShow">${fb("all","Everything")}${fb("todo","Not counted yet")}${fb("diff","Different from Shopify")}${fb("done","Counted")}</select></div></div>
+  <div class="ccbar"><strong id="ccSum">${ccSumText()}</strong><span class="sp"></span>
+    ${Object.keys(CC).length?`<button class="btn ghost" data-act="ccClear">Clear counts</button>`:""}<button class="btn" data-act="ccSend" ${D.length&&!RS.write?"":"disabled"} id="ccSend">${RS.write?"Sending…":`Update Shopify${D.length?` (${D.length})`:""}`}</button></div>
+  ${view.ccAsk?ccAskHtml(D):""}
+  ${L.length?`<div class="rslist">${L.map(ccRow).join("")}</div>`:`<div class="empty"><b>No items match</b></div>`}
+  ${STOCK.untracked?`<p class="hint" style="margin-top:14px">${STOCK.untracked} item option${STOCK.untracked===1?" isn't":"s aren't"} listed because Shopify isn't counting their stock. Turn on "Track quantity" for them in Shopify to count them here.</p>`:""}`;
+}
+function ccAskHtml(D){return `<div class="banner" id="ccAsk" style="display:block"><p style="margin:0 0 8px"><strong>Change ${D.length} stock figure${D.length===1?"":"s"} in Shopify?</strong> This also changes what your website and Etsy show as available.</p>
+  <ul style="margin:0 0 10px;padding-left:18px;max-height:220px;overflow:auto">${D.map(x=>`<li>${esc(rsName(x))}: ${rsShelf(x)} → <strong>${CC[x.id].n}</strong></li>`).join("")}</ul>
+  <button class="btn" data-act="ccGo">Yes, update Shopify</button> <button class="btn ghost" data-act="ccNo">Cancel</button></div>`}
+function ccType(el){const x=rsFind(el.dataset.cc);if(!x)return;const v=el.value.trim();
+  if(v===""||!(+v>=0))delete CC[x.id];else CC[x.id]={n:Math.round(+v),was:x.on,at:Date.now()};
+  ccKeep();const row=el.closest(".cc"),c=CC[x.id];if(row)row.className="cc "+(c?(c.n!==rsShelf(x)?"diff":"same"):"");
+  const d=document.getElementById("ccd-"+x.id);if(d)d.innerHTML=ccNote(x);
+  const s=document.getElementById("ccSum");if(s)s.textContent=ccSumText();
+  const b=document.getElementById("ccSend"),n=ccDiff().length;if(b){b.disabled=!n||RS.write;b.textContent=`Update Shopify${n?` (${n})`:""}`}}
+async function ccSend(){
+  const D=ccDiff();view.ccAsk=false;if(!D.length||RS.write)return;
+  const mcp=await claude.use("mcp");if(!mcp){toast("Shopify isn't reachable just now. Try again in a minute.");rsDraw();return}
+  RS.write=true;rsDraw();let done=0,moved=[],failed=[];
+  try{
+    // Read each figure again: anything that sold since it was counted is left for you to look at
+    for(let i=0;i<D.length;i+=50){
+      const part=D.slice(i,i+50),r=gqlPayload(await mcp.callTool(SHOPIFY,"graphql_query",{query:`query($ids:[ID!]!){ nodes(ids:$ids){ ... on InventoryItem{ id inventoryLevels(first:5){ nodes{ location{ id } quantities(names:["on_hand","committed"]){ name quantity } } } } } }`,variables:{ids:part.map(x=>x.item)}},{cache:false}));
+      const now=new Map(arr(r.nodes).filter(Boolean).map(it=>[it.id,it])),go=[];
+      part.forEach(x=>{const lv=arr(now.get(x.item)&&now.get(x.item).inventoryLevels.nodes).find(l=>l.location&&l.location.id===x.loc);
+        if(!lv){failed.push(x);return}const on=qtyOf(lv,"on_hand");x.com=qtyOf(lv,"committed");
+        if(on!==CC[x.id].was){x.on=on;CC[x.id].was=on;moved.push(x);return}x.on=on;go.push(x)});
+      if(!go.length)continue;
+      const key=crypto.randomUUID(),m=gqlPayload(await mcp.callTool(SHOPIFY,"graphql_mutation",{query:`mutation($input:InventorySetQuantitiesInput!){ inventorySetQuantities(input:$input) @idempotent(key:"${key}"){ inventoryAdjustmentGroup{ id } userErrors{ code field message } } }`,
+        variables:{input:{name:"on_hand",reason:"correction",quantities:go.map(x=>({inventoryItemId:x.item,locationId:x.loc,quantity:CC[x.id].n,changeFromQuantity:x.on}))}}},{cache:false}));
+      const res=m.inventorySetQuantities,er=uErr(res);
+      if(!res||er){failed.push(...go);continue}
+      go.forEach(x=>{x.on=CC[x.id].n;delete CC[x.id]});done+=go.length;
+    }
+  }catch(e){console.error(e);if(!done&&!moved.length)failed=D.filter(x=>CC[x.id]&&!moved.includes(x))}
+  finally{
+    if(done&&!moved.length&&!failed.length)CC={};   // a finished stock-take starts the next one fresh
+    ccKeep();try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
+    RS.write=false;if(view.page==="restock")rsDraw();renderNav();
+    toast([done?`${done} updated in Shopify.`:"",moved.length?`${moved.length} sold or changed since you counted, so ${moved.length===1?"it was":"they were"} left as they were. Check ${moved.length===1?"it":"them"} and send again.`:"",failed.length?`${failed.length} couldn't be updated. Try again shortly.`:""].filter(Boolean).join(" ")||"Nothing to change");
+    if(moved.length||failed.length){view.ccf="diff";if(view.page==="restock")rsDraw()}
+  }
 }
 const STOCK_Q=`query($first:Int,$after:String){ productVariants(first:$first, after:$after, query:"product_status:active"){ nodes{ id title sku product{ title } inventoryItem{ id tracked inventoryLevels(first:5){ nodes{ location{ id isFulfillmentService } quantities(names:["on_hand","committed"]){ name quantity } } } } } pageInfo{ hasNextPage endCursor } } }`;
 const qtyOf=(lv,k)=>{const q=arr(lv&&lv.quantities).find(x=>x.name===k);return q?n(q.quantity):0};
@@ -1644,6 +1709,9 @@ main.addEventListener("input",e=>{
   if(el.dataset.runf){runSave({fields:runCfg().fields.map(x=>x[0]===el.dataset.runf?[x[0],el.checked]:x)});runRefresh(`[data-runf="${el.dataset.runf}"]`);return}
   if(el.dataset.runst){const k=el.dataset.runst,st=runCfg().st.filter(x=>x!==k);if(el.checked)st.push(k);runSave({st});runRefresh(`[data-runst="${k}"]`);return}
   if(el.id==="rsSearch"){view.rsq=el.value;const pos=el.selectionStart;render();const x=document.getElementById("rsSearch");x.focus();x.setSelectionRange(pos,pos);return}
+  if(el.dataset&&el.dataset.cc){ccType(el);return}
+  if(el.id==="ccSearch"){view.ccq=el.value;const y=window.scrollY,p=el.selectionStart;rsDraw();const s=document.getElementById("ccSearch");if(s){s.focus();s.setSelectionRange(p,p)}window.scrollTo(0,y);return}
+  if(el.id==="ccShow"){view.ccf=el.value;rsDraw();return}
   if(el.id==="rsMade"){const x=rsFind(view.rsDone),t=document.getElementById("rsTo");if(x&&t)t.textContent=rsShelf(x)+Math.max(0,Math.round(n(el.value)));return}
   if(el.dataset.rs){const x=rsFind(el.dataset.id);if(!x)return;const v=Math.round(n(el.value));
     rsSet(x.id,{[el.dataset.rs]:v>0?v:null});
@@ -1738,6 +1806,10 @@ function act(a,b){
   switch(a){
     case "nav":go({page:b.dataset.page,from:""});break;
     case "missOk":view.missing=null;render();break;
+    case "ccSend":view.ccAsk=true;rsDraw();document.getElementById("ccAsk")?.scrollIntoView({block:"center"});break;
+    case "ccGo":ccSend();break;
+    case "ccNo":view.ccAsk=false;rsDraw();break;
+    case "ccClear":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to clear";break}CC={};ccKeep();view.ccAsk=false;rsDraw();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
