@@ -232,7 +232,7 @@ const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
   setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
 function renderTabbar(on,counts){
-  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Restock"],["history","History"],["settings","Settings"]];
+  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Inventory"],["history","History"],["settings","Settings"]];
   if(on==="setup")on="settings";
   const tb=document.getElementById("tabbar");if(!tb)return;
   tb.innerHTML=items.map(([k,l])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${ICONS[k]}${counts[k]?`<span class="badge">${counts[k]}</span>`:""}<span>${l}</span></button>`).join("");
@@ -241,7 +241,7 @@ function renderNav(){
   if(!db)return;
   const an=document.querySelector("#announce .wrap");if(an)an.textContent=announceText();
   const act=db.orders.filter(isActive).length,hist=db.orders.length-act;
-  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Restock",STOCK?rsLists().now.length:null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
+  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Inventory",STOCK?rsLists().now.length:null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
   const nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,qb=document.getElementById("quotesBtn");
   if(qb){qb.innerHTML=`Quotes${nq?` <span class="qcount">${nq}</span>`:""}`;qb.setAttribute("aria-current",view.page==="quotes"||(view.page==="order"&&view.from==="quotes")?"page":"false")}
   const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page;
@@ -1512,7 +1512,7 @@ function rsRow(x,k){
 function renderRestock(){
   const c=rsCfg(),k=view.rst||"now",R=rsLists(),L=rsShown();
   const opt=(a,b,v,f)=>Array.from({length:b-a+1},(_,i)=>a+i).map(i=>`<option value="${i}" ${i===v?"selected":""}>${f(i)}</option>`).join("");
-  const head=`<div class="pagehead"><div><h1>Restock</h1><div class="muted">${RS.busy?"Checking Shopify stock…":STOCK?`Stock checked ${ago(STOCK.at)}`:"Stock not checked yet"}</div></div>
+  const head=`<div class="pagehead"><div><h1>Inventory</h1><div class="muted">${RS.busy?"Checking Shopify stock…":STOCK?`Stock checked ${ago(STOCK.at)}`:"Stock not checked yet"}</div></div>
     <div class="runacts">${STOCK&&L.length&&k!=="skip"&&k!=="all"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
     ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
   if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
