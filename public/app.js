@@ -212,7 +212,8 @@ function totals(o){const r=compute(o.costing,o.price),q=Math.max(1,Math.round(n(
 let view={page:"active",id:null,tab:"info",filter:"all",q:"",from:"",qf:"open",ci:-1};
 const isActive=o=>!(o.status in Object.fromEntries(CLOSED));
 const cur=()=>db.orders.find(o=>o.id===view.id);
-function go(v){Object.assign(view,v);render();window.scrollTo(0,0)}
+function go(v){const was=view.page+view.id;Object.assign(view,v);render();window.scrollTo(0,0);
+  if(view.page+view.id!==was){const m=document.getElementById("main");m.classList.remove("fade");void m.offsetWidth;m.classList.add("fade")}}
 
 function announceText(){
   const L=db.sync&&db.sync.last,Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
@@ -249,7 +250,7 @@ function renderNav(){
   document.getElementById("nav").innerHTML=navs.map(([k,l,c])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${l}${c!=null?`<span class="n">${c}</span>`:""}</button>`).join("");
 }
 function render(){if(db)setTimeout(pushModalRender,0);
-  if(!db){document.getElementById("main").innerHTML='<div class="loading">Loading your orders…</div>';return}
+  if(!db){document.getElementById("main").innerHTML=`<div class="skel" aria-label="Loading your orders"><div class="sk sk-h"></div><div class="sk-row">${'<div class="sk sk-c"></div>'.repeat(4)}</div>${'<div class="sk sk-o"></div>'.repeat(4)}</div>`;return}
   const sp=document.getElementById("splash");if(sp&&!sp.classList.contains("gone")){sp.classList.add("gone");setTimeout(()=>sp.remove(),300)}
   renderNav();
   const m=document.getElementById("main");
@@ -307,14 +308,15 @@ function rowPic(o){
   return i?`<img alt="" loading="lazy" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:"";
 }
 function orderRow(o){
-  const t=totals(o),d=dueInfo(o);
+  const t=totals(o),d=dueInfo(o),addr=String(o.customer.address||"").trim();
   return `<button class="orow ${d.cls}" data-act="open" data-id="${o.id}">
-    <span class="num">${o.num}${o.example?'<span class="tag-ex">example</span>':""}${o.shopify?`<br><span class="src src-${o.shopify.src}">${SRC[o.shopify.src].label}</span>`:""}</span>
-    <span><span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span><br><span class="cust">${esc(o.customer.name)||"No customer yet"}</span>${o.customer.address&&String(o.customer.address).trim()?`<span class="addr">${esc(o.customer.address)}</span>`:""}</span>
-    <span class="due ${d.cls}">${d.txt}</span>
-    <span><span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
-    <span class="money">${isFinite(t.total)?gbp0(t.total):"—"}<small>${t.hasAgreed?"agreed":"suggested"}</small></span>
-    <span class="money">${t.balance>0.005?gbp(t.balance):"Paid"}<small>${t.balance>0.005?"to collect":"in full"}</small></span>
+    <span class="o-main">
+      <span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span>
+      <span class="cust">${esc(o.customer.name)||"No customer yet"}</span>${addr?`<span class="addr">${esc(addr)}</span>`:""}
+      <span class="o-meta"><span class="num">${o.num}</span>${o.example?'<span class="tag-ex">example</span>':""}${o.shopify?`<span class="src src-${o.shopify.src}">${SRC[o.shopify.src].label}</span>`:""}<span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
+    </span>
+    <span class="o-due"><span class="duetag ${d.cls}">${d.txt}</span></span>
+    <span class="o-money"><b>${isFinite(t.total)?gbp(t.total).replace(/\.00$/,""):"—"}</b><small>${t.balance>0.005?`<span class="owe">${gbp(t.balance)} to collect</span>`:"Paid in full"}${t.hasAgreed||!isFinite(t.total)?"":" · suggested"}</small></span>
     <span class="opic" data-thumb="${esc(o.id)}">${rowPic(o)}</span>
   </button>`;
 }
