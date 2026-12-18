@@ -31,7 +31,7 @@ test("nothing saves without signing in, from elsewhere, or under an odd name", a
 test("every request the app really makes is allowed, and other changes aren't", () => {
   const src = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
   const muts = [...src.matchAll(/`(mutation\(.*?)`/gs)].map(m => m[1].replace(/\$\{key\}/g, "k-1").replace(/\$\{ORDER_F\}/g, "id lineItems(first: 3) { nodes { title } }"));
-  assert.equal(muts.length, 3); muts.forEach(m => { assert.ok(allowed(m, true), m); assert.ok(!allowed(m, false)); });
+  assert.equal(muts.length, 4); muts.forEach(m => { assert.ok(allowed(m, true), m); assert.ok(!allowed(m, false)); });
   const qs = [...src.matchAll(/`(query\(.*?)`/gs)].map(m => m[1]); assert.ok(qs.length >= 3); qs.forEach(q => assert.ok(allowed(q, false), q));
   for (const bad of ["mutation{ productDelete(input:{id:1}){ deletedProductId } }", "mutation($i:X!){ draftOrderCreate(input:$i){ x } orderDelete(id:1){ y } }", "mutation{ a: orderDelete(id:1){ y } }", "mutation A{ draftOrderCreate(input:1){x} } mutation B{ orderDelete(id:1){x} }", "query{a} mutation{ orderDelete(id:1){x} }", "mutation{ inventorySetQuantities(input:1) @idempotent(key:\"k\"){ x } themeDelete(id:1){ y } }"])
     assert.ok(!allowed(bad, true) && !(allowed(bad, false) && /mutation/.test(bad)), bad); });
