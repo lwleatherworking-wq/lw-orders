@@ -1500,8 +1500,8 @@ function rsRow(x,k){
   const it=rsItem(x),sh=rsShelf(x),sp=rsSpare(x),low=rsLow(x),listed=!!it.n||(!it.off&&low),id=esc(x.id);
   const btn=(a,l,g=true)=>`<button class="btn small${g?" ghost":""}" data-act="${a}" data-id="${id}">${l}</button>`;
   const done=view.rsDone===x.id;
-  return `<div class="rs ${sp<=0?"out":low?"low":""}"><div class="what"><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}
-      <small><span class="stk">${sh} in stock</span>${x.com?` · <span class="${x.com>sh?"owe":""}">${x.com} needed for open orders</span>`:""}${STOCK.sales?` · ${n(x.sold)} sold in ${stDays()} days`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div>
+  return `<div class="rs ${sp<=0?"out":low?"low":""}"><div class="what">${picBtn(x.img,rsName(x))}<div><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}
+      <small><span class="stk">${sh} in stock</span>${x.com?` · <span class="${x.com>sh?"owe":""}">${x.com} needed for open orders</span>`:""}${STOCK.sales?` · ${n(x.sold)} sold in ${stDays()} days`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div></div>
     <div><label for="rk-${id}">Keep</label><input type="number" min="0" step="1" id="rk-${id}" data-rs="to" data-id="${id}" value="${it.to||""}" placeholder="${rsKeep(x)}"></div>
     ${listed||k==="slow"?`<div class="mk"><label for="rn-${id}">Make</label><input type="number" min="0" step="1" id="rn-${id}" data-rs="n" data-id="${id}" value="${rsMake(x)}"></div>`:"<div></div>"}
     <div class="rsbtns">${k==="skip"?btn("rsUnskip","Flag again"):k==="slow"?btn("rsFlag","Add to list")+btn("rsSkip","Don't restock"):listed?btn("rsDone","Made",false)+btn("rsSkip","Don't restock"):btn("rsFlag","Add to list")}</div>
@@ -1540,7 +1540,7 @@ function ccList(){const q=(view.ccq||"").trim().toLowerCase(),f=view.ccf||"all";
   return STOCK.v.filter(x=>(!q||(rsName(x)+" "+x.sku).toLowerCase().includes(q))&&(f==="all"||(f==="todo"?!CC[x.id]:f==="done"?!!CC[x.id]:CC[x.id]&&CC[x.id].n!==rsShelf(x))))
     .sort((a,b)=>a.p.localeCompare(b.p)||a.t.localeCompare(b.t,undefined,{numeric:true}))}
 function ccRow(x){const c=CC[x.id],id=esc(x.id),d=c?c.n-rsShelf(x):0;
-  return `<div class="cc ${c?(d?"diff":"same"):""}"><div class="what"><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}<small>Shopify has ${rsShelf(x)}${x.com?` · ${x.com} of them for open orders`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div>
+  return `<div class="cc ${c?(d?"diff":"same"):""}"><div class="what">${picBtn(x.img,rsName(x))}<div><b>${esc(x.p)}</b>${x.t?`<span class="var">${esc(x.t)}</span>`:""}<small>Shopify has ${rsShelf(x)}${x.com?` · ${x.com} of them for open orders`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div></div>
     <div><label for="cc-${id}">Counted</label><input type="number" inputmode="numeric" min="0" step="1" id="cc-${id}" data-cc="${id}" value="${c?c.n:""}"></div>
     <div class="ccd" id="ccd-${id}">${ccNote(x)}</div></div>`}
 function ccNote(x){const c=CC[x.id];if(!c)return "";const d=c.n-rsShelf(x);return d?`<strong>${d>0?"+":""}${d}</strong>`:"✓"}
@@ -1593,7 +1593,7 @@ async function ccSend(){
     if(moved.length||failed.length){view.ccf="diff";if(view.page==="restock")rsDraw()}
   }
 }
-const STOCK_Q=`query($first:Int,$after:String){ productVariants(first:$first, after:$after, query:"product_status:active"){ nodes{ id title sku product{ title } inventoryItem{ id tracked inventoryLevels(first:5){ nodes{ location{ id isFulfillmentService } quantities(names:["on_hand","committed"]){ name quantity } } } } } pageInfo{ hasNextPage endCursor } } }`;
+const STOCK_Q=`query($first:Int,$after:String){ productVariants(first:$first, after:$after, query:"product_status:active"){ nodes{ id title sku media(first:1){ nodes{ preview{ image{ url } } } } product{ title featuredMedia{ preview{ image{ url } } } } inventoryItem{ id tracked inventoryLevels(first:5){ nodes{ location{ id isFulfillmentService } quantities(names:["on_hand","committed"]){ name quantity } } } } } pageInfo{ hasNextPage endCursor } } }`;
 const qtyOf=(lv,k)=>{const q=arr(lv&&lv.quantities).find(x=>x.name===k);return q?n(q.quantity):0};
 async function loadStock(manual){
   if(RS.busy||!db)return;
@@ -1611,7 +1611,7 @@ async function loadStock(manual){
       c.nodes.forEach(x=>{const it=x.inventoryItem||{},lv=arr(it.inventoryLevels&&it.inventoryLevels.nodes).filter(l=>l.location&&!l.location.isFulfillmentService);
         if(!it.tracked){untracked++;return}
         if(!lv.length)return;
-        v.push({id:String(x.id).split("/").pop(),item:it.id,loc:lv[0].location.id,p:(x.product&&x.product.title)||"Item",t:x.title==="Default Title"?"":x.title||"",sku:x.sku||"",on:qtyOf(lv[0],"on_hand"),com:qtyOf(lv[0],"committed"),sold:0})});
+        v.push({id:String(x.id).split("/").pop(),item:it.id,loc:lv[0].location.id,p:(x.product&&x.product.title)||"Item",t:x.title==="Default Title"?"":x.title||"",sku:x.sku||"",img:picOk((arr(x.media&&x.media.nodes)[0]||{}).preview?.image?.url||x.product?.featuredMedia?.preview?.image?.url),on:qtyOf(lv[0],"on_hand"),com:qtyOf(lv[0],"committed"),sold:0})});
       after=c.pageInfo&&c.pageInfo.hasNextPage?c.pageInfo.endCursor:null;pages++;
     }while(after&&pages<20);
     let sales=false,loose=0,days=90;

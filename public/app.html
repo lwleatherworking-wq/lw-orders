@@ -470,6 +470,8 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .rs .what small{display:block;color:var(--muted);font-size:.82rem}.rs .what .owe,.rs .what .stk{color:var(--warn);font-weight:600}
 .rs input{min-height:40px;text-align:center}.rs .mk input{font-size:1.15rem;font-weight:600}
 .rsbtns{display:flex;gap:6px;min-width:196px}.rsbtns .btn{flex:1;min-height:40px;padding:6px 10px;white-space:nowrap}
+.rs .what,.cc .what{display:flex;gap:12px;align-items:flex-start;min-width:0}.rs .what>div,.cc .what>div{min-width:0}
+@media (max-width:600px){.rs .what .pic,.cc .what .pic{width:44px;height:44px}.cc{grid-template-columns:minmax(0,1fr) 84px 40px;gap:8px}}
 .cc{display:grid;grid-template-columns:minmax(0,1fr) 96px 56px;gap:12px;align-items:end;background:var(--panel);border-left:4px solid var(--line);padding:10px 14px}
 .cc.diff{border-left-color:var(--tan)}.cc.same{border-left-color:#3c8a4f}.cc .what small{display:block;color:var(--muted)}.cc .var{display:block}
 .ccd{align-self:center;text-align:center;font-variant-numeric:tabular-nums}
