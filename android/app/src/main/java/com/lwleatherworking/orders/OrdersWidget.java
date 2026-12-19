@@ -12,6 +12,7 @@ import android.widget.RemoteViews;
 
 import java.text.DateFormat;
 import java.util.Date;
+import java.util.List;
 
 /** The Home screen widget: open orders in running order. A row opens that order; Open starts the app. */
 public class OrdersWidget extends AppWidgetProvider {
@@ -22,21 +23,31 @@ public class OrdersWidget extends AppWidgetProvider {
         int[] ids = m.getAppWidgetIds(new ComponentName(c, OrdersWidget.class));
         if (ids.length == 0) return;
         for (int id : ids) m.updateAppWidget(id, draw(c));
-        m.notifyAppWidgetViewDataChanged(ids, R.id.list);
+        if (Build.VERSION.SDK_INT < 31) m.notifyAppWidgetViewDataChanged(ids, R.id.list);
     }
+
+    private static final int PICS = 10;   // pictures sent with the rows; Android limits how much one update carries
 
     static RemoteViews draw(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
         String state = Orders.store(c).getString("state", "");
         long at = Orders.store(c).getLong("at", 0);
-        int n = Orders.saved(c).size();
+        List<Orders.Order> orders = Orders.saved(c);   // read once: the count and the rows always come from the same list
+        int n = orders.size();
         boolean out = state.equals("signin");
         v.setTextViewText(R.id.title, out || at == 0 ? c.getString(R.string.app_name) : c.getResources().getQuantityString(R.plurals.orders, n, n));
         v.setTextViewText(R.id.when, at == 0 || out ? "" : (state.equals("late") ? "Not updated since " : "Updated ") + when(at));
         v.setViewVisibility(R.id.when, at == 0 || out ? View.GONE : View.VISIBLE);
         v.setTextViewText(R.id.empty, c.getString(out ? R.string.widget_signin : at == 0 ? R.string.widget_loading : R.string.widget_none));
 
-        v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
+        if (Build.VERSION.SDK_INT >= 31) {
+            // The rows travel in the same update as the header, so they can never disagree
+            RemoteViews.RemoteCollectionItems.Builder rows = new RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1);
+            for (int i = 0; i < orders.size(); i++) rows.addItem(WidgetList.stableId(orders.get(i)), WidgetList.row(c, orders.get(i), i < PICS));
+            v.setRemoteAdapter(R.id.list, rows.build());
+        } else {
+            v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
+        }
         v.setEmptyView(R.id.list, R.id.empty);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent app = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
