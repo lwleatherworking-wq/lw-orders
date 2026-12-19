@@ -305,7 +305,7 @@ function renderActive(){
 // The shop's picture of the first item that has one, or else the first photo you added
 function rowPic(o){
   const i=((o.shopify&&o.shopify.items)||[]).find(x=>picOk(x.img)),p=i?null:phShown(o.id)[0];
-  return i?`<img alt="" loading="lazy" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:"";
+  return i?`<img alt="" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:"";
 }
 function orderRow(o){
   const t=totals(o),d=dueInfo(o),addr=String(o.customer.address||"").trim();
