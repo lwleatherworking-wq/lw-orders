@@ -24,6 +24,7 @@ public class RefreshJob extends JobService {
             try {
                 Alerts.show(this, Orders.refresh(this));
                 OrdersWidget.redraw(this);
+                Morning.check(this);
             } finally {
                 jobFinished(params, false);
             }

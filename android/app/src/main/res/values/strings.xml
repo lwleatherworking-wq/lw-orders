@@ -16,4 +16,5 @@
     <string name="updates">App updates</string>
     <string name="updated">LW Orders is up to date</string>
     <string name="updated_open">Version %s is ready. Tap to open.</string>
+    <string name="morning">Morning summary</string>
 </resources>

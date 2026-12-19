@@ -330,8 +330,10 @@ function renderHistory(){
   const done=all.filter(o=>o.status==="completed"),T=done.map(totals);
   const rev=T.reduce((a,t)=>a+t.total,0),prof=T.reduce((a,t)=>a+t.profitTotal,0),
         take=T.reduce((a,t)=>a+t.takeHomeTotal,0),hrs=T.reduce((a,t)=>a+t.hrsTotal,0);
+  const hv=view.hv||"list",tabs=`<div class="chips" role="group" aria-label="View"><button class="chip" data-act="histView" data-f="list" aria-pressed="${hv==="list"}">Orders</button><button class="chip" data-act="histView" data-f="month" aria-pressed="${hv==="month"}">By month</button></div>`;
+  if(hv==="month")return `<div class="pagehead"><h1>Order history</h1></div>${tabs}${renderMonths(done)}`;
   return `<div class="pagehead"><h1>Order history</h1>
-    <input class="search" type="search" id="histSearch" placeholder="Search customer, item, order no." value="${esc(view.q)}"></div>
+    <input class="search" type="search" id="histSearch" placeholder="Search customer, item, order no." value="${esc(view.q)}"></div>${tabs}
   <div class="summary">
     <div><b>${done.length}</b><span>Completed</span></div>
     <div><b>${gbp0(rev)}</b><span>Revenue</span></div>
@@ -346,6 +348,30 @@ function renderHistory(){
       <td class="tbl-hide">${fmtDate(o.completed)}</td><td class="tbl-hide"><span class="pill st-${o.status}">${STATUS[o.status]}</span></td>
       <td class="r">${o.status==="cancelled"?"—":gbp(t.total)}</td><td class="r tbl-hide">${o.status==="cancelled"?"—":gbp(t.profitTotal)}</td></tr>`}).join("")}</tbody>
   </table></div>`:`<div class="empty"><b>${all.length?"No matches":"No finished orders yet"}</b>${all.length?"Try a different search.":"Orders move here when you mark them completed or cancelled."}</div>`}`;
+}
+
+/* ---------- By month: what came in, what it cost, what was left ---------- */
+function monthRows(done){
+  const by=new Map();
+  done.forEach(o=>{const t=totals(o),k=(o.completed||o.created||"").slice(0,7);if(!k)return;
+    const m=by.get(k)||{k,n:0,sales:0,mats:0,fees:0,hrs:0,profit:0,take:0,uncosted:0,items:new Map()};
+    const mats=t.cost*t.q+t.exCost-t.labour*t.q-t.over*t.q;   // leather and materials only
+    m.n++;m.sales+=t.total||0;m.mats+=isFinite(mats)?Math.max(0,mats):0;m.fees+=(t.fees||0)*t.q;m.hrs+=t.hrsTotal;m.profit+=t.profitTotal||0;m.take+=t.takeHomeTotal||0;
+    if(!(t.cost>0))m.uncosted++;
+    const name=String(o.item||"Untitled").split(" + ")[0].split(/ [-–—|] /)[0].replace(/,.*$/,"").trim()||"Untitled",it=m.items.get(name)||{name,n:0,sales:0,profit:0};
+    it.n+=t.q;it.sales+=t.total||0;it.profit+=t.profitTotal||0;m.items.set(name,it);by.set(k,m)});
+  return [...by.values()].sort((a,b)=>b.k.localeCompare(a.k));
+}
+const monthName=k=>new Date(k+"-01T12:00:00").toLocaleDateString("en-GB",{month:"long",year:"numeric"});
+function renderMonths(done){
+  const M=monthRows(done);if(!M.length)return `<div class="empty"><b>No finished orders yet</b>Months appear here as orders are completed.</div>`;
+  const sel=M.find(m=>m.k===view.hm)||M[0],top=[...sel.items.values()].sort((a,b)=>b.sales-a.sales);
+  return `<div class="tablewrap"><table><thead><tr><th>Month</th><th class="r">Orders</th><th class="r">Sales</th><th class="r tbl-hide">Leather &amp; materials</th><th class="r tbl-hide">Fees</th><th class="r tbl-hide">Bench hours</th><th class="r">Profit after your wage</th><th class="r tbl-hide">Per bench hour</th></tr></thead>
+    <tbody>${M.map(m=>`<tr data-act="histMonth" data-k="${m.k}" tabindex="0" ${m===sel?'class="sel"':""}><td>${monthName(m.k)}</td><td class="r">${m.n}</td><td class="r">${gbp0(m.sales)}</td><td class="r tbl-hide">${gbp0(m.mats)}</td><td class="r tbl-hide">${gbp0(m.fees)}</td><td class="r tbl-hide">${m.hrs?m.hrs.toFixed(1):"—"}</td><td class="r">${gbp0(m.profit)}</td><td class="r tbl-hide">${m.hrs?gbp(m.take/m.hrs):"—"}</td></tr>`).join("")}</tbody></table></div>
+  <h2 style="margin-top:22px">${monthName(sel.k)}: by product</h2>
+  <div class="tablewrap"><table><thead><tr><th>Product</th><th class="r">Made</th><th class="r">Sales</th><th class="r">Profit</th></tr></thead>
+    <tbody>${top.map(i=>`<tr><td>${esc(i.name)}</td><td class="r">${i.n}</td><td class="r">${gbp0(i.sales)}</td><td class="r">${gbp0(i.profit)}</td></tr>`).join("")}</tbody></table></div>
+  <p class="hint" style="margin-top:10px">Counted by the month each order was finished. Tap a month to see its products.${sel.uncosted?` ${sel.uncosted} order${sel.uncosted===1?" in this month has":"s in this month have"} no costing yet, so ${sel.uncosted===1?"its":"their"} costs count as nothing and the profit is higher than it really was. Fill in the Costing tab on ${sel.uncosted===1?"it":"them"} to fix that.`:""}</p>`;
 }
 
 /* ---------- settings ---------- */
@@ -1518,9 +1544,10 @@ function renderRestock(){
     <div class="runacts">${STOCK&&L.length&&k!=="skip"&&k!=="all"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
     ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
   if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
-  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"?"":` · ${R[f].length}`}</button>`;
-  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}${chip("count","Stock count")}</div>`;
+  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"||f==="mat"?"":` · ${R[f].length}`}</button>`;
+  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}${chip("count","Stock count")}${chip("mat","Materials")}</div>`;
   if(k==="count")return head+chips+ccHtml();
+  if(k==="mat")return head+chips+matHtml();
   const hint={now:"Low in stock and selling, or needed for an open order.",slow:`Low in stock, but none sold in the last ${stDays()} days. Add the ones you want to make.`,all:"Every item Shopify counts stock for.",skip:"Items you've chosen not to restock, such as made-to-order ones."}[k];
   const none={now:"Nothing to restock",slow:"Nothing here",all:"No items match",skip:"Nothing skipped"}[k];
   return head+`<div class="rsbar"><div><label for="rs-at">Flag when stock is</label><select id="rs-at" data-rscfg="at">${opt(0,10,c.at,i=>i?`${i} or fewer`:"None left")}</select></div>
@@ -1531,6 +1558,43 @@ function renderRestock(){
   <p class="muted">${k==="now"||k==="slow"?`<strong id="rsSum" style="color:var(--ink)">${rsSum(L)}</strong>. `:""}${hint}</p>
   ${L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
   ${k==="now"&&(STOCK.loose||STOCK.untracked||!STOCK.sales)?`<p class="hint" style="margin-top:14px">${[!STOCK.sales?"Sales figures couldn't be read, so every low item is listed here.":"",STOCK.loose?`${STOCK.loose} more sold in ${stDays()} days weren't linked to a shop item (custom orders, or Etsy items that don't match), so they aren't counted here.`:"",STOCK.untracked?`${STOCK.untracked} item option${STOCK.untracked===1?" isn't":"s aren't"} checked because Shopify isn't counting their stock.`:""].filter(Boolean).join(" ")}</p>`:""}`;
+}
+/* ---------- Materials: leather by area, everything else by count, against what open orders need ---------- */
+const MATS=()=>Array.isArray(db.settings.matStock)?db.settings.matStock:(db.settings.matStock=[]);   // not settings.materials: that holds the default costing lines
+const mkey=s=>String(s||"").trim().toLowerCase();
+const MAKING=["new","deposit","making"];   // orders still to be made; ready ones already used theirs
+function matNeeds(){
+  const lth=new Map(),mat=new Map(),add=(m,k,v,o)=>{const x=m.get(k)||{n:0,orders:new Set()};x.n+=v;x.orders.add(o.num);m.set(k,x)};
+  db.orders.filter(o=>MAKING.includes(o.status)).forEach(o=>runJobs(o).forEach(j=>{
+    j.c.leather.forEach(r=>{const a=sqft(r);if(!(a>0))return;const id=lthById(r[5])?r[5]:lthById(j.c.leatherId)?j.c.leatherId:null;if(id)add(lth,id,a*(1+n(j.c.waste)/100)*j.q,o)});
+    j.c.mat.forEach(r=>{const k=mkey(r[0]);if(k&&n(r[1])>0)add(mat,k,n(r[1])*j.q,o)})}));
+  return {lth,mat};
+}
+const num2=v=>+(+v).toFixed(2);
+function matLine(kind,x,i,need){
+  const nd=need?num2(need.n):0,on=x.stock===""||x.stock==null?null:n(x.stock),left=on==null?null:num2(on-nd),low=n(x.low),unit=kind==="l"?"sq ft":(x.unit||"");
+  const cls=on==null?"":left<0?"out":left<=low?"low":"";
+  const note=on==null?`<span class="muted">Type how much you have</span>`:left<0?`<strong class="short">Short by ${num2(-left)} ${esc(unit)}</strong>`:`${left} ${esc(unit)} left after these orders${left<=low&&low?" · <strong>running low</strong>":""}`;
+  return `<div class="mt ${cls}"><div class="what">${kind==="l"?`<b>${esc(x.name||"Unnamed leather")}</b><small>Leather · from your leather list</small>`
+      :`<input type="text" aria-label="Material name" list="matNames" placeholder="e.g. Brass buckle 38mm" data-mt="name" data-i="${i}" value="${esc(x.name)}"><input type="text" aria-label="Unit" placeholder="Unit, e.g. each, m" data-mt="unit" data-i="${i}" value="${esc(x.unit)}" class="unit">`}
+      <small>${nd?`${nd} ${esc(unit)} needed for ${[...need.orders].slice(0,4).join(", ")}${need.orders.size>4?" and more":""}`:"Not needed for any open order"} · ${note}</small></div>
+    <div><label for="mt${kind}${i}">Have</label><input type="number" inputmode="decimal" min="0" step="any" id="mt${kind}${i}" data-mt="stock" data-k="${kind}" data-i="${i}" value="${on==null?"":x.stock}"></div>
+    <div><label for="ml${kind}${i}">Warn at</label><input type="number" inputmode="decimal" min="0" step="any" id="ml${kind}${i}" data-mt="low" data-k="${kind}" data-i="${i}" value="${x.low??""}"></div>
+    ${kind==="m"?`<button class="x" data-act="delMat" data-i="${i}" aria-label="Remove ${esc(x.name||"material")}">×</button>`:"<span></span>"}</div>`;
+}
+function matHtml(){
+  const N=matNeeds(),L=LTH(),M=MATS();
+  const used=new Set();db.orders.forEach(o=>runJobs(o).forEach(j=>j.c.mat.forEach(r=>{const t=String(r[0]||"").trim();if(t)used.add(t)})));
+  const unknown=[...N.mat.keys()].filter(k=>!M.some(x=>mkey(x.name)===k));
+  const short=[...L.map(x=>[x,N.lth.get(x.id)]),...M.map(x=>[x,N.mat.get(mkey(x.name))])].filter(([x,nd])=>x.stock!==""&&x.stock!=null&&nd&&n(x.stock)<nd.n).length;
+  return `<div class="rsbar"><p style="margin:0">What you have, against what your orders still to be made need, worked out from each order's Costing tab. Names must match the materials on your costings. Saved for both your PC and phone.</p></div>
+  ${short?`<div class="banner" style="margin-bottom:12px"><span><strong>${short} material${short===1?"":"s"} short</strong> for the orders you have.</span></div>`:""}
+  <h2>Leather</h2>${L.length?`<div class="rslist">${L.map((x,i)=>matLine("l",x,i,N.lth.get(x.id))).join("")}</div>`:`<p class="hint">Add your leathers in Settings, under your leather list, and they'll appear here.</p>`}
+  <h2 style="margin-top:20px">Hardware and other materials</h2>
+  <datalist id="matNames">${[...used].sort().map(t=>`<option value="${esc(t)}">`).join("")}</datalist>
+  ${M.length?`<div class="rslist">${M.map((x,i)=>matLine("m",x,i,N.mat.get(mkey(x.name)))).join("")}</div>`:""}
+  <button class="add" data-act="addMat" style="margin-top:10px">+ Add material</button>
+  ${unknown.length?`<p class="hint" style="margin-top:12px">Your open orders also use: ${unknown.slice(0,12).map(k=>`<button class="linkish" data-act="addMat" data-name="${esc([...used].find(t=>mkey(t)===k)||k)}">${esc([...used].find(t=>mkey(t)===k)||k)}</button>`).join(", ")}. Tap one to start counting it.</p>`:""}`;
 }
 /* ---------- Stock count: type what's on the shelf, then send the differences to Shopify ---------- */
 // Counts are kept on this device until sent, so a count can be done over several sittings
@@ -1712,6 +1776,8 @@ main.addEventListener("input",e=>{
   if(el.dataset.runst){const k=el.dataset.runst,st=runCfg().st.filter(x=>x!==k);if(el.checked)st.push(k);runSave({st});runRefresh(`[data-runst="${k}"]`);return}
   if(el.id==="rsSearch"){view.rsq=el.value;const pos=el.selectionStart;render();const x=document.getElementById("rsSearch");x.focus();x.setSelectionRange(pos,pos);return}
   if(el.dataset&&el.dataset.cc){ccType(el);return}
+  if(el.dataset&&el.dataset.mt){const k=el.dataset.k||"m",x=(k==="l"?LTH():MATS())[+el.dataset.i];if(!x)return;const f=el.dataset.mt;
+    x[f]=f==="name"||f==="unit"?el.value:el.value===""?"":Math.max(0,n(el.value));save();return}
   if(el.id==="ccSearch"){view.ccq=el.value;const y=window.scrollY,p=el.selectionStart;rsDraw();const s=document.getElementById("ccSearch");if(s){s.focus();s.setSelectionRange(p,p)}window.scrollTo(0,y);return}
   if(el.id==="ccShow"){view.ccf=el.value;rsDraw();return}
   if(el.id==="rsMade"){const x=rsFind(view.rsDone),t=document.getElementById("rsTo");if(x&&t)t.textContent=rsShelf(x)+Math.max(0,Math.round(n(el.value)));return}
@@ -1772,13 +1838,14 @@ main.addEventListener("input",e=>{
     save();updateTicket();return}
 });
 main.addEventListener("change",e=>{
+  if(e.target.dataset.mt){const y=window.scrollY;rsDraw();window.scrollTo(0,y);return}   // totals update once you leave the box
   if(e.target.dataset.runstatus){const x=db.orders.find(x=>x.id===e.target.dataset.runstatus),y=window.scrollY;if(x)setStatus(x,e.target.value);window.scrollTo(0,y);return}
   if(e.target.id==="statusSel"){const o=cur(),v=e.target.value;setStatus(o,v);}
 });
 document.addEventListener("keydown",e=>{if(e.key!=="Escape")return;if(etsyImp){etsyImp=null;etsyModalRender();return}if(pushOpen&&!PUSH.busy){pushOpen=null;pushModalRender()}});
 main.addEventListener("keydown",e=>{
   if(e.key==="Enter"&&e.target.id==="logNote"){e.preventDefault();act("addNote",e.target)}
-  if(e.key==="Enter"&&e.target.matches("tr[data-act]"))act("open",e.target);
+  if(e.key==="Enter"&&e.target.matches("tr[data-act]"))act(e.target.dataset.act,e.target);
 });
 document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(b)act(b.dataset.act,b)});
 
@@ -1812,6 +1879,10 @@ function act(a,b){
     case "ccGo":ccSend();break;
     case "ccNo":view.ccAsk=false;rsDraw();break;
     case "ccClear":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to clear";break}CC={};ccKeep();view.ccAsk=false;rsDraw();break;
+    case "addMat":MATS().push({id:"m"+Date.now().toString(36),name:b.dataset.name||"",unit:"each",stock:"",low:""});save();rsDraw();if(!b.dataset.name){const a=document.querySelectorAll('[data-mt="name"]');a[a.length-1]?.focus()}break;
+    case "delMat":MATS().splice(+b.dataset.i,1);save();rsDraw();break;
+    case "histView":view.hv=b.dataset.f;render();break;
+    case "histMonth":view.hm=b.dataset.k;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
