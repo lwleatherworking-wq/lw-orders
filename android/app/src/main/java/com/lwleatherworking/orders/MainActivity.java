@@ -77,10 +77,12 @@ public class MainActivity extends Activity {
         }
     }
 
-    /** A tap on the widget or an alert names an order; anything else opens the list. */
+    /** A tap on the widget or an alert names an order, or a section of the app; anything else opens the list. */
     private static String address(Intent i) {
         String order = i == null ? null : i.getStringExtra("order");
-        return order != null && order.matches("[A-Za-z0-9-]{1,80}") ? HOME + "#order-" + order : HOME;
+        if (order != null && order.matches("[A-Za-z0-9-]{1,80}")) return HOME + "#order-" + order;
+        String page = i == null ? null : i.getStringExtra("page");
+        return page != null && page.matches("[a-z]{1,20}") ? HOME + "#page-" + page : HOME;
     }
 
     @Override

@@ -14,7 +14,7 @@ import java.text.DateFormat;
 import java.util.Date;
 import java.util.List;
 
-/** The Home screen widget: open orders in running order. A row opens that order; Open starts the app. */
+/** The Home screen widget: open orders in running order. A row opens that order; Open starts the app; the buttons along the bottom open its sections. */
 public class OrdersWidget extends AppWidgetProvider {
     private static final String REFRESH = "com.lwleatherworking.orders.REFRESH";
 
@@ -27,6 +27,10 @@ public class OrdersWidget extends AppWidgetProvider {
     }
 
     private static final int PICS = 10;   // pictures sent with the rows; Android limits how much one update carries
+
+    /** The buttons along the bottom, and the section of the app each one opens. */
+    static final int[] TABS = {R.id.tab_orders, R.id.tab_workshop, R.id.tab_quotes, R.id.tab_products, R.id.tab_more};
+    static final String[] PAGES = {"orders", "workshop", "quotes", "products", "more"};
 
     static RemoteViews draw(Context c) {
         RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget);
@@ -54,6 +58,10 @@ public class OrdersWidget extends AppWidgetProvider {
         v.setOnClickPendingIntent(R.id.open, app);
         v.setOnClickPendingIntent(R.id.title, app);
         v.setOnClickPendingIntent(R.id.empty, app);
+        for (int i = 0; i < TABS.length; i++) {   // each needs its own number, or Android treats them all as the last one
+            Intent go = new Intent(open).putExtra("page", PAGES[i]);
+            v.setOnClickPendingIntent(TABS[i], PendingIntent.getActivity(c, 10 + i, go, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        }
         // Each row fills in its own order, so this one has to be changeable. It can only ever open this app
         int change = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
         v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, 2, open, change | PendingIntent.FLAG_UPDATE_CURRENT));

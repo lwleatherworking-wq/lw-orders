@@ -148,7 +148,7 @@ public class PhoneTest extends Instrumentation {
             host.startListening();
             v[0] = host.createView(a, id, m.getAppWidgetInfo(id));
             float d = a.getResources().getDisplayMetrics().density;
-            a.addContentView(v[0], new FrameLayout.LayoutParams((int) (350 * d), (int) (330 * d), Gravity.CENTER));
+            a.addContentView(v[0], new FrameLayout.LayoutParams((int) (350 * d), (int) (390 * d), Gravity.CENTER));
         });
         check(appears(v[0], "sign in"), "the signed-out widget doesn't ask you to sign in");
         LocalDate t = LocalDate.now();
@@ -197,6 +197,15 @@ public class PhoneTest extends Instrumentation {
         Thread.sleep(4000);
         picture("3-tapped.png");
         check("102".equals(a.getIntent().getStringExtra("order")), "tapping a row didn't open its order");
+
+        for (int i = 0; i < OrdersWidget.TABS.length; i++) {   // each button along the bottom opens its own section
+            View tab = v[0].findViewById(OrdersWidget.TABS[i]);
+            check(tab != null && tab.isShown() && tab.getHeight() >= 48 * c.getResources().getDisplayMetrics().density, "button missing or too small: " + OrdersWidget.PAGES[i]);
+            tab.getLocationOnScreen(at);
+            tap(at[0] + tab.getWidth() / 2, at[1] + tab.getHeight() / 2);
+            check(OrdersWidget.PAGES[i].equals(a.getIntent().getStringExtra("page")), "tapping " + OrdersWidget.PAGES[i] + " opened " + a.getIntent().getStringExtra("page"));
+            check(js((MainActivity) a, "location.href").contains("#page-" + OrdersWidget.PAGES[i]), "the page wasn't told: " + js((MainActivity) a, "location.href"));
+        }
 
         Alerts.show(c, Orders.saved(c).subList(1, 2));
         Thread.sleep(1500);

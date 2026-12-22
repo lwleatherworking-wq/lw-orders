@@ -22,4 +22,38 @@
         <TextView android:id="@+id/empty" android:layout_width="match_parent" android:layout_height="match_parent" android:gravity="center" android:padding="16dp"
             android:textSize="15sp" android:textColor="@color/soft" android:text="@string/widget_loading" />
     </FrameLayout>
+    <!-- The app's own sections, straight from the Home screen -->
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:background="@color/line" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="54dp" android:orientation="horizontal" android:paddingStart="6dp" android:paddingEnd="6dp" android:paddingBottom="2dp">
+        <LinearLayout android:id="@+id/tab_orders" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center"
+            android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/go_orders">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/tab_orders" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="1" android:textColor="@color/ink"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="0.5sp" android:text="@string/tab_orders" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/tab_workshop" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center"
+            android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/go_workshop">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/tab_workshop" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="1" android:textColor="@color/ink"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="0.5sp" android:text="@string/tab_workshop" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/tab_quotes" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center"
+            android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/go_quotes">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/tab_quotes" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="1" android:textColor="@color/ink"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="0.5sp" android:text="@string/tab_quotes" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/tab_products" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center"
+            android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/go_products">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/tab_products" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="1" android:textColor="@color/ink"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="0.5sp" android:text="@string/tab_products" android:importantForAccessibility="no" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/tab_more" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:orientation="vertical" android:gravity="center"
+            android:background="?android:attr/selectableItemBackground" android:contentDescription="@string/go_more">
+            <ImageView android:layout_width="22dp" android:layout_height="22dp" android:src="@drawable/tab_more" android:importantForAccessibility="no" />
+            <TextView android:layout_width="match_parent" android:layout_height="17dp" android:gravity="center" android:paddingStart="2dp" android:paddingEnd="2dp" android:maxLines="1" android:textColor="@color/ink"
+                android:autoSizeTextType="uniform" android:autoSizeMinTextSize="8sp" android:autoSizeMaxTextSize="12sp" android:autoSizeStepGranularity="0.5sp" android:text="@string/tab_more" android:importantForAccessibility="no" />
+        </LinearLayout>
+    </LinearLayout>
 </LinearLayout>

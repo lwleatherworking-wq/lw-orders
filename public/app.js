@@ -114,13 +114,17 @@ async function startStore(){
   },e=>{P.err=e&&e.code;renderNav()});
   syncShopify(false).then(()=>openLink(true));
 }
-/* A link ending #order-<id> opens that order: the phone widget uses these.
+/* A link ending #order-<id> opens that order, and #page-<section> that section: the phone widget uses these.
    last: the sync has finished, so an order that still isn't here won't turn up */
-let linkId=null;
-function readLink(){const m=/^#order-([A-Za-z0-9-]{1,80})$/.exec(location.hash||"");if(!m)return false;linkId=m[1];
+let linkId=null,linkPage=null;
+function readLink(){const m=/^#(order|page)-([A-Za-z0-9-]{1,80})$/.exec(location.hash||"");if(!m)return false;if(m[1]==="page")linkPage=m[2];else linkId=m[2];
   try{history.replaceState(history.state,"",location.pathname+location.search)}catch(_){}   // so the same link works again later
   return true}
 function openLink(last){
+  if(linkPage&&db){
+    const g=GROUPS.find(x=>x[1].toLowerCase()===linkPage);linkPage=null;
+    if(g&&document.querySelector('[role="dialog"]'))toast("Finish or close this window first");   // never lose what's in it
+    else if(g){if(tplFor)tplAim(null);view.job=null;go({page:lastIn[g[0]]||g[0],from:""})}}
   if(!linkId||!db)return;
   const o=db.orders.find(x=>x.id===linkId||x.shopify&&String(x.shopify.id).split("/").pop()===linkId);
   if(o){linkId=null;view.missing=null;go({page:"order",id:o.id,tab:"info",from:"",ci:-1});return}

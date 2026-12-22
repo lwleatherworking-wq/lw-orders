@@ -8,7 +8,7 @@
     <string name="open_app">Open LW Orders</string>
     <string name="alerts">New orders</string>
     <string name="new_order">New order</string>
-    <string name="widget_about">Your open orders in running order</string>
+    <string name="widget_about">Your open orders in running order, and shortcuts to each section</string>
     <string name="widget_loading">Getting your orders…</string>
     <string name="widget_none">No open orders</string>
     <string name="widget_signin">Tap to open LW Orders and sign in</string>
@@ -17,4 +17,14 @@
     <string name="updated">LW Orders is up to date</string>
     <string name="updated_open">Version %s is ready. Tap to open.</string>
     <string name="morning">Morning summary</string>
+    <string name="tab_orders">Orders</string>
+    <string name="go_orders">Open Orders</string>
+    <string name="tab_workshop">Workshop</string>
+    <string name="go_workshop">Open Workshop</string>
+    <string name="tab_quotes">Quotes</string>
+    <string name="go_quotes">Open Quotes</string>
+    <string name="tab_products">Products</string>
+    <string name="go_products">Open Products</string>
+    <string name="tab_more">More</string>
+    <string name="go_more">Open more: History and Settings</string>
 </resources>
