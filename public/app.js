@@ -213,7 +213,7 @@ function totals(o){const r=compute(o.costing,o.price),q=Math.max(1,Math.round(n(
 let view={page:"active",id:null,tab:"info",filter:"all",q:"",from:"",qf:"open",ci:-1};
 const isActive=o=>!(o.status in Object.fromEntries(CLOSED));
 const cur=()=>db.orders.find(o=>o.id===view.id);
-function go(v){const was=view.page+view.id;Object.assign(view,v);render();window.scrollTo(0,0);
+function go(v){if(v.page==="setup"){v={...v,page:"settings"};SET_OPEN.add("shop")}const was=view.page+view.id;Object.assign(view,v);render();window.scrollTo(0,0);
   if(view.page+view.id!==was){const m=document.getElementById("main");m.classList.remove("fade");void m.offsetWidth;m.classList.add("fade")}}
 
 function announceText(){
@@ -222,9 +222,9 @@ function announceText(){
   if(P.mode==="local")return "No connection to your online store. Changes are saved on this device only";
   if(P.err)return "Couldn't save online just now. Changes are kept on this device and will retry";
   if(SY.busy)return "Checking Shopify for new orders…";
-  if(L&&!L.ok)return "Shopify sync isn't working right now. See Setup";
+  if(L&&!L.ok)return "Shopify sync isn't working right now. See Settings";
   if(L&&L.ok)return `Synced ${ago(L.at)}${fresh?` · ${fresh} new order${fresh===1?"":"s"}`:""}`;
-  return "Connect Shopify on the Setup page to bring in Etsy and website orders";
+  return "Connect Shopify in Settings to bring in Etsy and website orders";
 }
 const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
   running:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 11h2.5L4 14.5h2.5M4 17h2.5v3.500H4"/></svg>',
@@ -235,8 +235,8 @@ const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
   setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
 // Five sections. Two of them hold more than one page, with a switch at the top
-const GROUPS=[["active","Orders",["active"]],["running","Workshop",["running"]],["quotes","Quotes",["quotes"]],["products","Products",["restock","templates"]],["more","More",["history","settings","setup"]]];
-const SUBS={restock:"Inventory",templates:"Templates",history:"History",settings:"Settings",setup:"Setup"},lastIn={products:"restock",more:"history"};
+const GROUPS=[["active","Orders",["active"]],["running","Workshop",["running"]],["quotes","Quotes",["quotes"]],["products","Products",["restock","templates"]],["more","More",["history","settings"]]];
+const SUBS={restock:"Inventory",templates:"Templates",history:"History",settings:"Settings"},lastIn={products:"restock",more:"history"};
 ICONS.products=ICONS.restock;ICONS.more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></svg>';
 function renderNav(){
   if(!db)return;
@@ -260,9 +260,8 @@ function render(){if(db)setTimeout(pushModalRender,0);
   else if(view.page==="restock"){m.innerHTML=renderRestock();if(!STOCK&&!RS.busy&&!RS.err&&!RS.tried)loadStock(false)}
   else if(view.page==="templates"){if(!m.contains(lwTemplates.host))m.replaceChildren(lwTemplates.open())}   // stays put when orders sync, so a design in progress isn't disturbed
   else if(view.page==="history")m.innerHTML=renderHistory();
-  else if(view.page==="settings")m.innerHTML=renderSettings();
+  else if(view.page==="settings"){m.innerHTML=renderSettings();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="settings")safeRender()})}
   else if(view.page==="quotes")m.innerHTML=renderQuotes();
-  else if(view.page==="setup"){m.innerHTML=renderSetup();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="setup")safeRender()});}
   else if(view.page==="order"){if(!cur())return go({page:"active"});m.innerHTML=renderOrder();if(view.tab==="costing")updateTicket();}
   phNeed();if(view.page==="settings")bkNeed();lwLib.load();
   document.title=view.page==="order"&&cur()?`${cur().num} · LW Orders`:"LW Orders";
@@ -291,7 +290,7 @@ function renderActive(){
   <div class="chips" role="group" aria-label="Show">${F.filter(x=>x.k==="all"||x.c||x.k===view.filter).map(x=>`<button class="chip${x.k==="late"?" late":""}" data-act="filter" data-f="${x.k}" aria-pressed="${view.filter===x.k}">${x.l} <span>${x.c}</span></button>`).join("")}</div>
   ${list.length?`<p class="sumline"><b>${gbp0(value)}</b> of orders${outstanding>.005?` · <b>${gbp0(outstanding)}</b> to collect`:""}${hours?` · <b>${hours.toFixed(1)}h</b> bench time`:""}</p>`:""}
   ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
-   `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app on the Setup page, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Setup</button></div>"}</div>`}`;
+   `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app in Settings, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Settings</button></div>"}</div>`}`;
 }
 // The shop's picture of the first item that has one, or else the first photo you added
 function rowPic(o){
@@ -366,18 +365,46 @@ function renderMonths(done){
 }
 
 /* ---------- settings ---------- */
+// One page for everything you set once. Each part folds to a line that says how it stands
+const SET_OPEN=new Set();
 function renderSettings(){
-  const s=db.settings,Q={...DEFAULT_QUOTE,...(s.quote||{})};
+  const s=db.settings,Q={...DEFAULT_QUOTE,...(s.quote||{})},sy=db.sync;
   const sf=(k,l,step=".01")=>`<div><label for="s-${k}">${l}</label><input type="number" id="s-${k}" data-s="${k}" step="${step}" min="0" value="${esc(s[k])}"></div>`;
-  return `<div class="pagehead"><h1>Settings</h1></div>
-  <div class="two"><div class="stack">
-  <section class="card stitch"><h2>Defaults for new orders</h2><p class="hint">Existing orders keep their own figures.</p>
+  const L=db.sync.last,perm=SY.perm;
+  const connected=L&&L.ok;
+  const status=SY.busy?`<div class="syncline"><span class="dot"></span><span>Checking Shopify…</span></div>`
+    :connected?`<div class="syncline"><span class="dot ok"></span><span>Connected to <strong>LW Leatherworking</strong> · last synced ${ago(L.at)}</span></div>`
+    :L&&!L.ok?`<div class="syncline"><span class="dot bad"></span><span><strong>Last sync didn't work.</strong> ${esc(L.error||"")}</span></div>`
+    :`<div class="syncline"><span class="dot"></span><span><strong>Not connected yet.</strong> Press Connect Shopify.</span></div>`;
+  const where=P.mode==="online"?`<div class="syncline"><span class="dot ok"></span><span>Saved in your own online store. You can see it on any phone or computer where you've signed in with your passcode.</span></div>`
+    :P.mode==="local"?`<div class="syncline"><span class="dot bad"></span><span><strong>No connection to your online store.</strong> Changes are saved in this browser only.</span></div>`
+    :`<div class="syncline"><span class="dot"></span><span>Connecting…</span></div>`;
+  const box=(k,l)=>`<label class="check" style="text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-${k}" data-sysrc="${k}" ${sy.sources[k]?"checked":""}> ${l}</label>`;
+
+  const F=(k,title,dig,html,warn)=>`<details class="card fold" data-set="${k}" ${SET_OPEN.has(k)?"open":""}><summary><h2>${title}</h2><span class="dig ${warn?"owe":""}">${dig}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div>${html}</div></details>`;
+  const last=BK.data&&BK.data.backups[0],nl=LTH().length;
+  return `<div class="pagehead"><h1>Settings</h1></div><div class="setlist">
+  ${F("shop","Shopify and Etsy",SY.busy?"Checking…":connected?`Synced ${ago(L.at)}`:L?"Not working":"Not connected",`
+      ${status}
+      <div class="setup-actions">
+        <button class="btn" data-act="syncNow" ${SY.busy?"disabled":""}>${connected?"Sync now":"Connect Shopify"}</button>
+        ${perm==="denied"?`<button class="btn ghost" data-act="managePerms">Turn Shopify access back on</button>`:""}
+      </div>
+      <p style="margin:0 0 16px"><a class="extlink" href="https://admin.shopify.com/store/1vw01b-1r?ui_locales=en-GB" target="_blank" rel="noopener">Open Shopify admin ↗</a> &nbsp; <a class="extlink" href="/check">Connection page</a></p>
+    ${L&&L.customerBlocked?`<p class="hint" style="margin:0 0 12px">Customer names and addresses aren't coming through yet. See "protected customer data" in the setup guide.</p>`:""}
+    <label style="margin-bottom:6px">Bring in orders from</label>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px">${box("etsy","Etsy")}${box("web","Website")}${box("pos","Market (Shopify POS)")}${box("draft","Draft orders")}</div>
+    <div class="fields" style="grid-template-columns:1fr 1fr">
+      <div><label for="sy-leadDays">Days to make (sets due date)</label><input type="number" min="0" step="1" id="sy-leadDays" data-sy="leadDays" value="${esc(sy.leadDays)}"></div>
+      <div><label for="sy-since">Ignore orders before</label><input type="date" id="sy-since" data-sy="since" value="${esc(sy.since||"")}"></div></div>
+    <label class="check" style="margin-top:12px;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-importHistory" data-sy="importHistory" ${sy.importHistory?"checked":""}> Put orders already dispatched straight into History</label>`,!SY.busy&&!connected)}
+  ${F("price","Prices and costing",`${gbp(n(s.rate)).replace(/\.00$/,"")} an hour · ${n(s.margin)}% margin`,`<p class="hint">Used for new orders. Existing ones keep their own figures.</p>
     <div class="fields">${sf("rate","Hourly rate £",".5")}${sf("waste","Offcut waste %","1")}${sf("hidePrice","Hide / side price £")}${sf("hideSize","Hide size sq ft",".1")}
     ${sf("overHr","Overhead £ / bench hour",".1")}${sf("overFlat","Overhead £ per item",".1")}${sf("margin","Profit margin %","1")}
     <div><label for="s-channel">Usual sales channel</label><select id="s-channel" data-s="channel">${Object.entries(CHANNELS).map(([k,c])=>`<option value="${k}" ${s.channel===k?"selected":""}>${c.label}</option>`).join("")}</select></div>
     <div><label for="s-rounding">Round prices</label><select id="s-rounding" data-s="rounding">${roundOpts(s.rounding)}</select></div>
-    <div><label for="s-vat">VAT</label><select id="s-vat" data-s="vat"><option value="0" ${s.vat=="0"?"selected":""}>Not registered</option><option value="20" ${s.vat=="20"?"selected":""}>Add 20%</option></select></div></div></section>
-  <section class="card stitch" id="leathersCard"><h2>Your leathers</h2><p class="hint">Each leather you buy and its price. These appear in the Leather drop-down on every order's Costing tab. Fill in the hide price and size and the £ per sq ft is worked out for you, or just type the £ per sq ft. Changing a price here doesn't alter orders you've already costed.</p>
+    <div><label for="s-vat">VAT</label><select id="s-vat" data-s="vat"><option value="0" ${s.vat=="0"?"selected":""}>Not registered</option><option value="20" ${s.vat=="20"?"selected":""}>Add 20%</option></select></div></div>`)}
+  ${F("lth","Your leathers",nl?`${nl} saved`:"None saved",`<div id="leathersCard"><p class="hint">Each leather you buy and its price. These appear in the Leather drop-down on every order's Costing tab. Fill in the hide price and size and the £ per sq ft is worked out for you, or just type the £ per sq ft. Changing a price here doesn't alter orders you've already costed.</p>
     ${view.id&&db.orders.some(x=>x.id===view.id)?`<p style="margin:0 0 10px"><button class="btn ghost small" data-act="open" data-id="${esc(view.id)}" data-tab="costing">← Back to the order's costing</button></p>`:""}
     ${LTH().length?`<div class="row lth-line line-head" aria-hidden="true"><span>Leather</span><span>Hide £</span><span>Size sq ft</span><span>£ / sq ft</span><span></span></div>`:""}
     <div class="lines">${LTH().map((x,i)=>`<div class="row lth-line"><input type="text" aria-label="Leather name" placeholder="e.g. Buttero 4oz Dark Brown" data-lth="name" data-i="${i}" value="${esc(x.name)}">
@@ -385,34 +412,34 @@ function renderSettings(){
       <input type="number" step=".1" min="0" aria-label="Hide size sq ft" placeholder="Sq ft" data-lth="hideSize" data-i="${i}" value="${esc(x.hideSize)}">
       <input type="number" step=".01" min="0" aria-label="£ per sq ft" placeholder="£/sq ft" id="lth-rate-${i}" data-lth="rate" data-i="${i}" value="${esc(x.rate)}">
       <button class="x" data-act="delLeather" data-i="${i}" aria-label="Remove leather">×</button></div>`).join("")}</div>
-    <button class="add" data-act="addLeather">+ Add leather</button></section>
-  <section class="card stitch"><h2>Quote PDF</h2><p class="hint">Printed on every quote.</p>
+    <button class="add" data-act="addLeather">+ Add leather</button></div>`)}
+  ${F("stage","Workshop stages",`${s.stages.length} stages`,`<p class="hint">One per line. New orders start with these in the labour list.</p>
+    <textarea id="s-stages" data-s="stages">${esc(s.stages.join("\n"))}</textarea>`)}
+  ${F("quote","Quotes","PDF and message wording",`<h3>On the PDF</h3>
     <div class="fields">
       ${["tagline","website","phone","email"].map(k=>`<div class="${k==="tagline"?"span2":""}"><label for="sq-${k}">${{tagline:"Tagline under your name",website:"Website",phone:"Phone",email:"Email"}[k]}</label><input type="text" id="sq-${k}" data-sq="${k}" value="${esc(Q[k])}"></div>`).join("")}
       <div><label for="sq-validDays">Quotes valid for (days)</label><input type="number" min="1" step="1" id="sq-validDays" data-sq="validDays" value="${esc(Q.validDays)}"></div></div>
-    <div style="margin-top:10px"><label for="sq-terms">About your piece / terms</label><textarea id="sq-terms" data-sq="terms">${esc(Q.terms)}</textarea></div></section>
-  <section class="card"><h2>Quote message</h2><p class="hint">The standard wording for the plain-text message on each quote. You can use {firstname}, {name} and {item} and they'll be filled in from the order. Orders where you've already edited the message keep your edits until you press Rebuild from order.</p>
+    <div style="margin-top:10px"><label for="sq-terms">About your piece / terms</label><textarea id="sq-terms" data-sq="terms">${esc(Q.terms)}</textarea></div><h3 style="margin-top:22px">In the message</h3><p class="hint">The standard wording for the plain-text message on each quote. You can use {firstname}, {name} and {item} and they'll be filled in from the order. Orders where you've already edited the message keep your edits until you press Rebuild from order.</p>
     <div style="display:flex;flex-direction:column;gap:10px">
       <div><label for="sq-msgIntro">Opening (after the quote number)</label><textarea id="sq-msgIntro" data-sq="msgIntro" style="min-height:70px" placeholder="e.g. Hi {firstname}, thanks for getting in touch about the {item}. Here's your quote:">${esc(Q.msgIntro)}</textarea></div>
       <div><label for="sq-msgOutro">Closing paragraph</label><textarea id="sq-msgOutro" data-sq="msgOutro" style="min-height:70px">${esc(Q.msgOutro)}</textarea></div>
       <div><label for="sq-msgSignoff">Sign-off</label><textarea id="sq-msgSignoff" data-sq="msgSignoff" style="min-height:90px">${esc(Q.msgSignoff)}</textarea></div>
-    </div></section>
-  <section class="card stitch"><h2>Default workshop stages</h2><p class="hint">One per line. New orders start with these in the labour list.</p>
-    <textarea id="s-stages" data-s="stages">${esc(s.stages.join("\n"))}</textarea></section>
-  </div>
-  <div class="stack">
-  ${window.AndroidBridge&&AndroidBridge.checkUpdate?`<section class="card"><h2>This app</h2><p class="hint" style="margin:0 0 12px">Version ${esc(AndroidBridge.version())} on this phone.</p><button class="btn ghost" data-act="appUpdate">Check for updates</button></section>`:""}
-  <section class="card"><h2>Shopify &amp; Etsy sync</h2><p class="hint" style="margin:0 0 12px">Connecting and sync options are on the Setup page.</p><button class="btn ghost" data-act="nav" data-page="setup">Open Setup</button></section>
-  <section class="card"><h2>Backup</h2>
+    </div>`)}
+  ${F("back","Backups and deleted orders",last?`Last copy ${bkWhen(last.at)}`:"Every night",`
     <p class="hint" style="margin:0 0 12px">Every night at about 2am, a copy of all your orders, quotes and settings is kept online for 30 days, plus one a month for a year.</p>
     <div id="bkBox">${bkHtml()}</div>
     <h2 style="margin-top:20px">Your own copy</h2>
     <p class="hint" style="margin:0 0 12px">Save a file now and then and keep it somewhere separate, like Google Drive. Photos aren't in it: save the ones you want from the order.</p>
     <p style="margin:0 0 12px;font-size:.9rem">Last saved: <strong>${db.lastBackup?fmtDate(db.lastBackup):"never"}</strong> · ${db.orders.length} orders</p>
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="export">Export backup</button><button class="btn ghost" data-act="import">Restore from backup</button></div>
-    <div id="importConfirm"></div></section>
-  </div></div>`;
+    <div id="importConfirm"></div>
+    <details class="more"><summary>Moving from the old desktop app</summary><p class="hint">In the old app: Settings &gt; Export backup. Then press Restore from backup here and choose that file. It replaces what's in this app now.</p></details>`)}
+  ${F("dev","This device",P.mode==="online"?"Signed in":P.mode==="local"?"No connection":"Connecting…",`${where}
+    ${window.AndroidBridge&&AndroidBridge.checkUpdate?`<p class="hint" style="margin:0 0 12px">Version ${esc(AndroidBridge.version())} on this phone.</p><button class="btn ghost" data-act="appUpdate">Check for updates</button>`:`<p class="hint" style="margin:0 0 12px">To add it to another phone, open this page's address there, sign in, then choose Add to Home screen in the browser's menu.</p>`}
+    <form method="post" action="/logout" style="margin-top:12px"><button class="btn ghost small">Sign out on this device</button></form>`,P.mode==="local")}
+  </div>`;
 }
+document.addEventListener("click",e=>{const s=e.target.closest("[data-set]>summary");if(!s)return;const k=s.parentElement.dataset.set;s.parentElement.open?SET_OPEN.delete(k):SET_OPEN.add(k)});
 const roundOpts=v=>[["5","Up to nearest £5"],["1","Up to nearest £1"],["99","To £x.99"],["0","No rounding"]].map(([k,l])=>`<option value="${k}" ${String(v)===k?"selected":""}>${l}</option>`).join("");
 
 /* ---------- order detail ---------- */
@@ -549,7 +576,7 @@ function renderCosting(o){
   const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
   return `${pick}<div class="two costing"><div class="stack">
   <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">${makeTxt(q)}</span></div>
-  ${cfold(o,"c-lth","Leather","tLeather",true,`${T===o?lwLib.banner(o,c):""}<div class="fields" style="margin-bottom:12px"><div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div></div>
+  ${cfold(o,"c-lth","Leather","tLeather",true,`${T===o?lwLib.banner(o,c):""}<div class="fields" style="margin-bottom:12px"><div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" data-set1="lth" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div></div>
     <div class="row leather-line line-head lh${hasLib?" lib":""}" aria-hidden="true"><span>Piece</span>${hasLib?"<span>Leather</span>":""}<span>L cm</span><span>W cm</span><span>No.</span><span>£ / sq ft</span><span>Area</span><span></span></div>
     <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button><button class="add" data-act="tplPick" title="Use a design from the Templates tab">Use a template</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from ${c.lbTpl?"template":"LightBurn file"}: ${esc(c.lbFile)}</p>`:""}
     <div class="need" id="tNeed" aria-live="polite"></div>
@@ -661,8 +688,8 @@ function extrasTot(o){const t=totals(o);return t.exTotal?`${gbp(t.exTotal)} · o
 function renderQuote(o){
   const Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
   return `<div class="two"><div class="stack">
-  <section class="card stitch"><h2>Quote PDF <span class="tot">${qnum(o)}</span></h2>
-    <p class="hint">A branded A4 quote built from this order: items, spec, price, postage, deposit and balance. When the Message version below has been edited, the item name and the detail lines under it (Leather, Colour and so on) are taken from there.</p>
+  <section class="card stitch"><h2>Quote PDF ${tip(`A branded A4 quote built from this order: items, spec, price, postage, deposit and balance. When the Message version below has been edited, the item name and the detail lines under it (Leather, Colour and so on) are taken from there.`)} <span class="tot">${qnum(o)}</span></h2>
+    
     <div class="fields">
       <div><label for="f-quoteValidDays">Valid for (days)</label><input type="number" min="1" step="1" id="f-quoteValidDays" data-f="quoteValidDays" value="${esc(o.quoteValidDays??"")}" placeholder="${esc(Q.validDays)}"></div>
       <div><label>Last saved</label><div class="calc" id="quoteIssued">${o.quoteIssued?fmtDate(o.quoteIssued):"Not yet"}</div></div>
@@ -675,14 +702,13 @@ function renderQuote(o){
       ${["enquiry","quoted"].includes(o.status)?`<button class="btn ghost" data-act="convertOpen">Turn into order</button><button class="btn ghost" data-act="quoteDeclined">Didn't go ahead</button>`:""}</div>
     ${convOpen===o.id&&["enquiry","quoted"].includes(o.status)?convertPanel(o):""}
   </section>
-  <section class="card"><h2>Message version</h2><p class="hint">Plain text for a message or email. Change any of the wording here; your edits are saved with this order. The standard opening and closing wording is set in Settings, under Quote message.</p>
+  <section class="card"><h2>Message version${tip(`Plain text for a message or email. Change any of the wording here; your edits are saved with this order. The standard opening and closing wording is set in Settings, under Quote message.`)}</h2>
     <textarea class="quote" id="quoteText" data-f="quoteMsg" style="min-height:260px">${esc(o.quoteMsg||quoteText(o))}</textarea>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" data-act="copyQuote">Copy text</button>
     <button class="btn ghost" data-act="rebuildQuote">Rebuild from order</button></div></section></div>
-  <div class="stack">${o.shopify?onlineCard(o):shopifyPushCard(o)}<section class="card"><h2>Contact</h2><div class="money-list">
+  <div class="stack">${o.shopify?"":shopifyPushCard(o)}<section class="card"><h2>Contact</h2><div class="money-list">
       <div><span>Phone</span><span>${esc(o.customer.phone)||"—"}</span></div><div><span>Email</span><span style="overflow-wrap:anywhere">${esc(o.customer.email)||"—"}</span></div>
-      <div><span>Found via</span><span>${esc(o.customer.source)}</span></div></div></section>
-    <section class="card"><h2>Quote layout</h2><p class="hint" style="margin:0">Your tagline, contact details and the "About your piece" wording are set in Settings, under Quote PDF.</p></section></div></div>`;
+      <div><span>Found via</span><span>${esc(o.customer.source)}</span></div></div></section></div></div>`;
 }
 
 /* ---------- Quote PDF (built in-app, no internet needed) ---------- */
@@ -900,18 +926,13 @@ function renderQuotes(){
   const f=view.qf||"open";
   const shown=all.filter(x=>f==="all"?true:f==="open"?(x.st==="draft"||x.st==="sent"):x.st===f)
     .sort((a,b)=>(b.o.quoteIssued||b.o.created||"").localeCompare(a.o.quoteIssued||a.o.created||""));
-  const chip=(k,l,c)=>`<button class="chip" data-act="qfilter" data-f="${k}" aria-pressed="${f===k}">${l} · ${c}</button>`;
+  const chip=(k,l,c)=>c||f===k||k==="open"?`<button class="chip" data-act="qfilter" data-f="${k}" aria-pressed="${f===k}">${l} <span>${c}</span></button>`:"";
   const cnt=k=>all.filter(x=>x.st===k).length;
-  return `<div class="pagehead"><h1>Quotes</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
-  <div class="summary">
-    <div><b>${open.length}</b><span>Open quotes</span></div>
-    <div><b>${gbp0(val)}</b><span>Value of open quotes</span></div>
-    <div class="${soon?"alert":""}"><b>${soon}</b><span>Expiring in 7 days</span></div>
-    <div><b>${decided.length?Math.round(won/decided.length*100)+"%":"—"}</b><span>Accepted</span></div>
-  </div>
+  return `<div class="pagehead"><h1>Quotes${tip("A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.")}</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
   <div class="chips" role="group" aria-label="Filter quotes">
     ${chip("open","Open",open.length)}${chip("draft","Draft",cnt("draft"))}${chip("sent","Sent",cnt("sent"))}${chip("accepted","Accepted",cnt("accepted"))}${chip("expired","Expired",cnt("expired"))}${chip("declined","Declined",cnt("declined"))}${chip("all","All",all.length)}
   </div>
+  ${all.length?`<p class="sumline"><b>${gbp0(val)}</b> in open quotes${soon?` · <b class="owe">${soon}</b> expiring in 7 days`:""}${decided.length?` · <b>${Math.round(won/decided.length*100)}%</b> accepted`:""}</p>`:""}
   ${shown.length?`<div class="tablewrap"><table>
     <thead><tr><th>Quote</th><th>Customer</th><th class="tbl-hide">Item</th><th class="tbl-hide">Sent</th><th>Valid until</th><th>Status</th><th class="r tbl-hide">Total</th></tr></thead>
     <tbody>${shown.map(({o,st,t})=>{const v=quoteValidUntil(o),d=daysUntil(v);
@@ -923,8 +944,7 @@ function renderQuotes(){
       <td style="white-space:nowrap">${v?fmtShort(v):"—"}${st==="sent"&&d!=null&&d<=7?`<span class="sub">${d===0?"today":d+" day"+(d===1?"":"s")+" left"}</span>`:""}</td>
       <td><span class="qstate q-${st}">${QSTATE[st]}</span></td>
       <td class="r tbl-hide">${isFinite(t.total)?gbp(t.total):"—"}</td></tr>`}).join("")}</tbody></table></div>`
-  :`<div class="empty"><b>${all.length?"No quotes here":"No quotes yet"}</b>${all.length?"Pick another filter.":"Start one with <strong>+ New quote</strong> when someone asks for a price."}</div>`}
-  <p class="hint" style="margin-top:12px">A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.</p>`;
+  :`<div class="empty"><b>${all.length?"No quotes here":"No quotes yet"}</b>${all.length?"Pick another filter.":"Start one with <strong>+ New quote</strong> when someone asks for a price."}</div>`}`;
 }
 
 /* ---------- Shopify / Etsy sync ---------- */
@@ -1043,10 +1063,10 @@ const ORDER_FIELDS=`id name createdAt updatedAt cancelledAt sourceName tags note
   lineItems(first: 30) { nodes { title variantTitle sku quantity image { url } customAttributes { key value } originalUnitPriceSet { shopMoney { amount } } } }`;
 const SY={busy:false,perm:null,code:null};
 const SYNC_MSG={
-  needs_reauth:"Shopify has stopped accepting this app's key. Check the connection page in Setup.",
-  server_not_connected:"Shopify isn't connected. Check the connection page in Setup.",
-  selection_required:"Shopify isn't connected. Check the connection page in Setup.",
-  not_in_manifest:"The app is missing a Shopify permission. Check the connection page in Setup.",
+  needs_reauth:"Shopify has stopped accepting this app's key. Check the connection page in Settings.",
+  server_not_connected:"Shopify isn't connected. Check the connection page in Settings.",
+  selection_required:"Shopify isn't connected. Check the connection page in Settings.",
+  not_in_manifest:"The app is missing a Shopify permission. Check the connection page in Settings.",
   approval_required:"Shopify access needs your OK. Press Connect Shopify and allow it.",
   blocked_by_policy:"Shopify is blocked here.",
   server_unavailable:"Shopify didn't answer just now. It will try again shortly.",
@@ -1059,7 +1079,7 @@ async function syncShopify(manual){
   const perm=await shopifyPerm();
   // Only ask for permission when you press a button; automatic checks wait until you've allowed it
   if(!manual&&perm!=="granted")return;
-  SY.busy=true;SY.code=null;renderNav();if(view.page==="setup")safeRender();
+  SY.busy=true;SY.code=null;renderNav();if(view.page==="settings")safeRender();
   const started=new Date();
   try{
     const sinceMs=db.sync.lastPull?new Date(db.sync.lastPull).getTime()-864e5:Date.now()-n(db.sync.initialDays||30)*864e5;
@@ -1088,26 +1108,10 @@ async function syncShopify(manual){
     save();
     if(manual)toast(msg);
     if(e&&e.retryable&&!manual){setTimeout(()=>syncShopify(false),Math.min(60000,(e.retryAfterMs||8000)+Math.random()*4000))}
-  }finally{SY.busy=false;renderNav();if(view.page==="setup")safeRender()}
+  }finally{SY.busy=false;renderNav();if(view.page==="settings")safeRender()}
 }
 function ago(iso){const m=Math.round((Date.now()-new Date(iso))/6e4);
   if(m<1)return "just now";if(m<60)return `${m} min ago`;const h=Math.round(m/60);if(h<48)return `${h} hour${h===1?"":"s"} ago`;return fmtDate(iso.slice(0,10));}
-function syncCard(withStatus=true){
-  const sy=db.sync,L=sy.last;
-  const status=!L?`<div class="syncline"><span class="dot"></span><span><strong>Not connected yet.</strong> Press Connect Shopify on the Setup page.</span></div>`
-    :L.ok?`<div class="syncline"><span class="dot ok"></span><span>Connected · last synced <strong>${ago(L.at)}</strong> · checks when the app opens and every 15 minutes while it's open</span></div>`
-    :`<div class="syncline"><span class="dot bad"></span><span><strong>Last sync failed ${ago(L.at)}.</strong> ${esc(L.error||"")}</span></div>`;
-  const box=(k,l)=>`<label class="check" style="text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-${k}" data-sysrc="${k}" ${sy.sources[k]?"checked":""}> ${l}</label>`;
-  return `<section class="card"><h2>${withStatus?"Shopify &amp; Etsy sync":"What to bring in"}</h2>${withStatus?status:""}
-    ${L&&L.customerBlocked?`<p class="hint" style="margin:0 0 12px">Customer names and addresses aren't coming through yet. See "protected customer data" in the setup guide.</p>`:""}
-    <label style="margin-bottom:6px">Bring in orders from</label>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px">${box("etsy","Etsy")}${box("web","Website")}${box("pos","Market (Shopify POS)")}${box("draft","Draft orders")}</div>
-    <div class="fields" style="grid-template-columns:1fr 1fr">
-      <div><label for="sy-leadDays">Days to make (sets due date)</label><input type="number" min="0" step="1" id="sy-leadDays" data-sy="leadDays" value="${esc(sy.leadDays)}"></div>
-      <div><label for="sy-since">Ignore orders before</label><input type="date" id="sy-since" data-sy="since" value="${esc(sy.since||"")}"></div></div>
-    <label class="check" style="margin-top:12px;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink);font-weight:500"><input type="checkbox" id="sy-importHistory" data-sy="importHistory" ${sy.importHistory?"checked":""}> Put orders already dispatched straight into History</label>
-  </section>`;
-}
 
 /* ---------- Etsy orders that don't come through Shopify (custom orders with no SKU) ---------- */
 // Read an Etsy sale email or Shop Manager order page (pasted text) into order fields
@@ -1365,21 +1369,6 @@ async function pushShopify(o){
     save();
   }finally{PUSH.busy=null;safeRender();pushModalRender()}
 }
-function onlineCard(o){
-  const sh=o.shopify,shopSlug=((db.sync.last&&db.sync.last.shop)||"").replace(".myshopify.com","");
-  const nid=String(sh.id).split("/").pop();
-  return `<section class="card"><h2>${sh.pushed?"Shopify":SRC[sh.src].label} order <span class="tot">${esc(sh.name)}</span></h2>
-    <div class="money-list">
-      <div><span>Payment</span><span>${niceStatus(sh.financial)}</span></div>
-      <div><span>Dispatch</span><span>${niceStatus(sh.fulfillment)}</span></div>
-      ${sh.receipt?`<div><span>Etsy order</span><span>#${esc(sh.receipt)}</span></div>`:""}
-      ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<div><span>Personalisation</span><span class="muted">Not brought over by Etsy</span></div>`:""}
-      <div><span>Customer paid</span><span>${gbp(sh.total)}</span></div></div>
-    <ul class="items">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}${lwLib.chip(li.sku,o)}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
-    <div class="extlinks">${etsyBtn(o)}${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}</div>
-    ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<p class="hint" style="margin:8px 0 0">Etsy keeps any personalisation on its own order page. If there is some, type it in the Personalisation box on this order so it shows on your job sheet.</p>`:""}
-  </section>`;
-}
 
 /* Etsy keeps personalisation to itself: open the order there. The number is copied too, in case Etsy shows its list instead */
 const etsyId=o=>{const r=String((o.shopify&&o.shopify.receipt)||o.etsyReceipt||"");return /^\d{6,14}$/.test(r)?r:""};
@@ -1574,15 +1563,15 @@ function renderRestock(){
     ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
   if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
   const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"||f==="mat"?"":` · ${R[f].length}`}</button>`;
-  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("slow","Low, not selling")}${chip("all","All stock")}${chip("skip","Not restocking")}${chip("count","Stock count")}${chip("mat","Materials")}</div>`;
+  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${R.slow.length||k==="slow"?chip("slow","Low, not selling"):""}${chip("all","All stock")}${R.skip.length||k==="skip"?chip("skip","Not restocking"):""}${chip("count","Stock count")}${chip("mat","Materials")}</div>`;
   if(k==="count")return head+chips+ccHtml();
   if(k==="mat")return head+chips+matHtml();
   const hint={now:"Low in stock and selling, or needed for an open order.",slow:`Low in stock, but none sold in the last ${stDays()} days. Add the ones you want to make.`,all:"Every item Shopify counts stock for.",skip:"Items you've chosen not to restock, such as made-to-order ones."}[k];
   const none={now:"Nothing to restock",slow:"Nothing here",all:"No items match",skip:"Nothing skipped"}[k];
-  return head+`<div class="rsbar"><div><label for="rs-at">Flag when stock is</label><select id="rs-at" data-rscfg="at">${opt(0,10,c.at,i=>i?`${i} or fewer`:"None left")}</select></div>
+  return head+chips+`
+  <details class="more rsmore" ${view.rsset?"open":""}><summary data-act="rsSet">Flag at ${c.at?`${c.at} or fewer`:"none left"}, keep ${c.to} of each</summary><div class="rsbar"><div><label for="rs-at">Flag when stock is</label><select id="rs-at" data-rscfg="at">${opt(0,10,c.at,i=>i?`${i} or fewer`:"None left")}</select></div>
     <div><label for="rs-to">Keep at least</label><select id="rs-to" data-rscfg="to">${opt(1,20,c.to,i=>`${i} of each`)}</select></div>
-    <p>Best sellers are topped up to about a month of sales if that's more. Type in Keep to set your own level for an item, or in Make to change how many.</p></div>
-  ${chips}
+    <p>Best sellers are topped up to about a month of sales if that's more. Type in Keep to set your own level for an item, or in Make to change how many.</p></div></details>
   ${k==="all"?`<p><input class="search" type="search" id="rsSearch" placeholder="Search items or SKU" aria-label="Search stock" value="${esc(view.rsq||"")}"></p>`:""}
   <p class="muted">${k==="now"||k==="slow"?`<strong id="rsSum" style="color:var(--ink)">${rsSum(L)}</strong>. `:""}${hint}</p>
   ${L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
@@ -1744,45 +1733,6 @@ async function rsAdd(x,made){
   finally{RS.write=false;if(view.page==="restock")rsDraw()}
 }
 
-/* ---------- Setup page ---------- */
-function renderSetup(){
-  const L=db.sync.last,perm=SY.perm;
-  const connected=L&&L.ok;
-  const status=SY.busy?`<div class="syncline"><span class="dot"></span><span>Checking Shopify…</span></div>`
-    :connected?`<div class="syncline"><span class="dot ok"></span><span>Connected to <strong>LW Leatherworking</strong> · last synced ${ago(L.at)}</span></div>`
-    :L&&!L.ok?`<div class="syncline"><span class="dot bad"></span><span><strong>Last sync didn't work.</strong> ${esc(L.error||"")}</span></div>`
-    :`<div class="syncline"><span class="dot"></span><span><strong>Not connected yet.</strong> Press Connect Shopify.</span></div>`;
-  const where=P.mode==="online"?`<div class="syncline"><span class="dot ok"></span><span>Saved in your own online store. You can see it on any phone or computer where you've signed in with your passcode.</span></div>`
-    :P.mode==="local"?`<div class="syncline"><span class="dot bad"></span><span><strong>No connection to your online store.</strong> Changes are saved in this browser only.</span></div>`
-    :`<div class="syncline"><span class="dot"></span><span>Connecting…</span></div>`;
-  return `<div class="pagehead"><h1>Setup</h1></div>
-  <div class="two"><div class="stack">
-    <section class="card"><h2>Shopify &amp; Etsy</h2>
-      <p class="hint">Your Etsy orders reach Shopify through your Etsy Integration app, so this brings in both. It only changes anything in Shopify when you press a button that says so.</p>
-      ${status}
-      <div class="setup-actions">
-        <button class="btn" data-act="syncNow" ${SY.busy?"disabled":""}>${connected?"Sync now":"Connect Shopify"}</button>
-        ${perm==="denied"?`<button class="btn ghost" data-act="managePerms">Turn Shopify access back on</button>`:""}
-      </div>
-      <a class="extlink" href="https://admin.shopify.com/store/1vw01b-1r?ui_locales=en-GB" target="_blank" rel="noopener">Open Shopify admin ↗</a> &nbsp; <a class="extlink" href="/check">Connection page</a>
-    </section>
-    <section class="card"><h2>Bring your orders across</h2>
-      <p class="hint">In your old app: Settings &gt; Export backup. Then choose that file here. Everything comes across: orders, quotes, costings, numbers and settings. It replaces what's in this app now.</p>
-      <div class="setup-actions"><button class="btn ghost" data-act="import">Choose backup file</button></div>
-      <div id="importConfirm"></div>
-    </section>
-    <section class="card"><h2>On your phone</h2>
-      <ol class="steps">
-        <li>Open this page's address in Chrome on your phone and sign in with your passcode.</li>
-        <li>iPhone (Safari): tap Share, then <strong>Add to Home Screen</strong>. Android (Chrome): tap ⋮, then <strong>Add to Home screen</strong>.</li>
-      </ol>
-    </section>
-  </div>
-  <div class="stack">
-    <section class="card"><h2>Where your orders are kept</h2>${where}<form method="post" action="/logout"><button class="btn ghost small">Sign out on this device</button></form></section>
-    ${syncCard(false)}
-  </div></div>`;
-}
 
 /* ---------- events ---------- */
 function setPath(o,path,val){const ks=path.split(".");let t=o;ks.slice(0,-1).forEach(k=>t=t[k]);t[ks.at(-1)]=val}
@@ -1908,7 +1858,7 @@ let armedDelete=null;
 function act(a,b){
   const o=cur();
   switch(a){
-    case "nav":if(b.closest("#nav,#tabbar"))view.job=null;if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
+    case "nav":if(b.closest("#nav,#tabbar"))view.job=null;if(b.dataset.set1)SET_OPEN.add(b.dataset.set1);if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
     case "missOk":view.missing=null;render();break;
     case "ccSend":view.ccAsk=true;rsDraw();document.getElementById("ccAsk")?.scrollIntoView({block:"center"});break;
     case "ccGo":ccSend();break;
@@ -1920,6 +1870,7 @@ function act(a,b){
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
+    case "rsSet":view.rsset=!view.rsset;break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
     case "rsSkip":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{n:null,off:rsLow(x)?true:null});rsDraw();toast("Taken off your restock list");break}
@@ -1989,7 +1940,7 @@ function act(a,b){
       toast(`Leather set to ${gbp(hp/hs)} per sq ft`);break}
     case "useSuggested":{const T=tgt(o),s=compute(T.costing,"").suggested;if(isFinite(s)){T.price=s.toFixed(2);addLog(o,T===o?`Agreed price set to ${gbp(s)}`:`Agreed price for ${T.desc||"extra item"} set to ${gbp(s)}`);save();updateTicket();toast("Agreed price updated")}break}
     case "syncNow":syncShopify(true);break;
-    case "managePerms":(async()=>{try{const pm=await claude.use("permissions");if(pm){await pm.manage();await shopifyPerm();safeRender()}}catch(_){toast("Check the connection page in Setup.")}})();break;
+    case "managePerms":(async()=>{try{const pm=await claude.use("permissions");if(pm){await pm.manage();await shopifyPerm();safeRender()}}catch(_){toast("Check the connection page in Settings.")}})();break;
     case "pdfSave":pdfAction(o);break;
     case "copyQuote":{const t=document.getElementById("quoteText");copy(t.value,t);break}
     case "rebuildQuote":o.quoteMsg="";save();document.getElementById("quoteText").value=quoteText(o);break;

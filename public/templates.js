@@ -625,10 +625,11 @@ h1{font:400 2.4rem/1.1 var(--f-display)}#tools{margin-left:auto;display:flex;gap
 #tabs [aria-current]{background:var(--btn);color:var(--btn-ink);border-color:var(--btn);box-shadow:inset 0 -3px 0 var(--flame)}
 /* start */
 #start{padding:6px 0 0}
-#hero{background:var(--hero);color:#fff;border-radius:10px;padding:24px 22px}
-#hero h2{font-size:1.9rem}#hero p{margin:6px 0 0;opacity:.75}
-#again{background:#fff;color:#111318;margin-top:16px}
-#tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr));gap:12px;margin:14px 0 12px;align-items:start}.drop[open]{grid-column:1/-1}
+#tabs[hidden]{display:none}#new{background:var(--card);border:1px solid var(--edge);border-radius:10px;padding:16px 18px 18px;margin:12px 0}.nh{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.nh h3{font-size:18px}
+#again{background:none;border:1px solid var(--edge-hover);font-size:14px;min-height:40px;padding:0 14px}
+#tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px;align-items:start}
+#tiles .drop{background:var(--bg);border:1px solid var(--edge);border-radius:8px;padding:0}#tiles .drop:not([open])>summary{flex-direction:column;gap:6px;text-align:center;padding:9px 6px;min-height:104px}#tiles .drop:not([open])>summary span{flex:none}#tiles .drop small,#tiles .drop:not([open]) .chev{display:none}#tiles .drop h3{font-size:13.5px;font-weight:600}#tiles .drop:not([open])>summary>svg:first-child{height:54px}#tiles .drop[open]>summary{min-height:56px;padding:8px 14px}#tiles .drop[open] h3{font-size:16px}
+.drop[open]{grid-column:1/-1}
 .drop>summary{list-style:none;display:flex;align-items:center;gap:14px;padding:14px 18px;min-height:84px;border-radius:10px}
 .drop>summary::-webkit-details-marker{display:none}
 .drop>summary>svg:first-child{width:76px;height:52px;flex:none}
@@ -637,7 +638,7 @@ h1{font:400 2.4rem/1.1 var(--f-display)}#tools{margin-left:auto;display:flex;gap
 .drop[open]>summary .chev{transform:rotate(180deg)}
 .drop>div{padding:2px 18px 18px}
 .drop,#low>div,#ctl section,#ctl details{background:var(--card);border-radius:10px;padding:18px;border:1px solid var(--edge)}
-#start .drop{padding:0;margin:0}#lib{margin-top:14px!important}.drop h3{font-size:18px}
+#start .drop{padding:0;margin:0}#lib,#saved{margin-top:4px!important}#start .drop>summary{min-height:64px}.drop h3{font-size:18px}
 .go4{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
 .go4 button,.pick button{background:var(--soft);padding:10px 6px;font-size:14px;line-height:1.2;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px}
 .go4 button{min-height:126px;border-radius:6px}.go4 svg{width:100%;height:68px;display:block}
@@ -682,12 +683,11 @@ h1{font:400 2.4rem/1.1 var(--f-display)}#tools{margin-left:auto;display:flex;gap
 table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;padding:9px 8px 9px 0;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-size:13px}
 #keep{display:flex;gap:8px}
 @media(max-width:900px){#design{grid-template-columns:minmax(0,1fr)}#stage{position:static}#draw{height:380px}#groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));column-gap:28px}}
-@media(max-width:760px){.tg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}#mine .tile{padding:5px}#mine .tile svg{height:48px}#low{grid-template-columns:minmax(0,1fr)}h1{font-size:1.9rem}#hero h2{font-size:1.5rem}}`;
+@media(max-width:760px){#tiles{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}#new{padding:14px}.tg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}#mine .tile{padding:5px}#mine .tile svg{height:48px}#low{grid-template-columns:minmax(0,1fr)}h1{font-size:1.9rem}}`;
 const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="undo" disabled>Undo</button><button id="reset" title="Start this style again">Reset</button></div></header>
 <nav id="tabs" aria-label="What to make"></nav></div>
-<section id="start"><div id="hero"><h2>What are you making?</h2><p>Open a section and pick a style. You can change every size once you’re in.</p><button id="again" hidden></button></div>
-<details id="lib" class="drop"><summary><span><h3>Lwleatherworking Products</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
-<div id="tiles"></div>
+<section id="start"><details id="lib" class="drop" open><summary><span><h3>Lwleatherworking Products</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
+<div id="new"><div class="nh"><h3>Design a new template</h3><button id="again" hidden></button></div><div id="tiles"></div></div>
 <details id="saved" class="drop"><summary><span><h3>My templates</h3><small id="count">The ones you’ve saved</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><p id="note">Connecting to your saved templates…</p><div id="mine"></div></div></details></section>
 <div id="design"><div id="ctl">
 <section><h2 id="t-style">Style of wallet</h2><div class="pick" id="styles"></div></section>
@@ -760,8 +760,8 @@ for(const k in QUICK)$('q-'+k).innerHTML=QUICK[k].map(x=>`<button data-q="${k}" 
 const flat=F.flatMap(f=>f[1]);
 const hidOn=()=>fold()&&s.hid;
 function paint(keep){const cat=catOf(s.preset),st=tab=='start';if(!st)tab=cat;
- $('start').hidden=!st;$('design').hidden=$('low').hidden=$('tools').hidden=st;root.querySelectorAll('[data-tab]').forEach(b=>b.dataset.tab==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));{const n=$('tabs'),b=n.querySelector('[aria-current]');n.scrollLeft=b.offsetLeft+b.offsetWidth/2-n.clientWidth/2}
- if(mem[cat]||!st)$('again').hidden=false;$('again').textContent='Carry on with your '+PRESETS.find(p=>p[0]==s.preset)[1].toLowerCase().replace(/\bid\b/g,'ID');
+ $('start').hidden=!st;$('tabs').hidden=st;$('design').hidden=$('low').hidden=$('tools').hidden=st;root.querySelectorAll('[data-tab]').forEach(b=>b.dataset.tab==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));{const n=$('tabs'),b=n.querySelector('[aria-current]');n.scrollLeft=b.offsetLeft+b.offsetWidth/2-n.clientWidth/2}
+ if(mem[cat]||!st)$('again').hidden=false;$('again').textContent='Carry on: '+PRESETS.find(p=>p[0]==s.preset)[1].toLowerCase().replace(/\bid\b/g,'ID');
  $('t-style').textContent={wallet:'Style of wallet',passport:'Style of passport holder',purse:'Style of purse',bag:'Style of bag',dopp:'Style of dopp kit',pen:'Style of pen holder',eye:'Style of sunglasses case',tool:'Style of holster',badge:'Style of ID holder'}[cat];$('t-lay').textContent=cardy()?'Pocket layout':'Options';
  root.querySelectorAll('#styles [data-p]').forEach(b=>b.hidden=catOf(b.dataset.p)!=cat);const over=longish()&&Math.max(...s.ks)>max();if(over){const c=max();s.ks=s.ks.map(q=>Math.min(q,c))}
  m=build(s);sheet=Math.min(sheet,Math.max(0,m.sheets.length-1));
