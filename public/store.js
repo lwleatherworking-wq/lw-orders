@@ -88,5 +88,8 @@
     photos: ids => call("/api/photos?" + ids.map(i => "order=" + encodeURIComponent(i)).join("&")), addPhoto: p => call("/api/photos", send("POST", p)),
     photo: id => call("/api/photos/" + id), dropPhoto: id => call("/api/photos/" + id, { method: "DELETE" }), backPhoto: id => call("/api/photos/" + id, { method: "PUT" }),
   };
+  window.lwDesigns = {   // saved leather templates
+    list: async () => (await call("/api/designs")).designs, save: d => call("/api/designs/" + d.id, send("PUT", { name: d.name, s: d.s, at: d.at })), remove: id => call("/api/designs/" + id, { method: "DELETE" }),
+  };
   window.lwSales = () => call("/api/sales");
 })();

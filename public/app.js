@@ -229,11 +229,12 @@ const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
   running:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 6h10M10 12h10M10 18h10M4 5l1.5-1v4M4 11h2.5L4 14.5h2.5M4 17h2.5v3.500H4"/></svg>',
   restock:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 8l8-4 8 4v8l-8 4-8-4z"/><path d="M4 8l8 4 8-4M12 12v8"/></svg>',
   quotes:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/></svg>',
+  templates:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3.5" y="5" width="17" height="14" rx="3"/><path d="M7 9v6h10V9" stroke-dasharray="2.2 1.8"/></svg>',
   history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
   setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
 function renderTabbar(on,counts){
-  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Inventory"],["history","History"],["settings","Settings"]];
+  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Inventory"],["templates","Templates"],["history","History"],["settings","Settings"]];
   if(on==="setup")on="settings";
   const tb=document.getElementById("tabbar");if(!tb)return;
   tb.innerHTML=items.map(([k,l])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${ICONS[k]}${counts[k]?`<span class="badge">${counts[k]}</span>`:""}<span>${l}</span></button>`).join("");
@@ -242,7 +243,7 @@ function renderNav(){
   if(!db)return;
   const an=document.querySelector("#announce .wrap");if(an)an.textContent=announceText();
   const act=db.orders.filter(isActive).length,hist=db.orders.length-act;
-  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Inventory",STOCK?rsLists().now.length:null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
+  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Inventory",STOCK?rsLists().now.length:null],["templates","Templates",null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
   const nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,qb=document.getElementById("quotesBtn");
   if(qb){qb.innerHTML=`Quotes${nq?` <span class="qcount">${nq}</span>`:""}`;qb.setAttribute("aria-current",view.page==="quotes"||(view.page==="order"&&view.from==="quotes")?"page":"false")}
   const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page;
@@ -257,6 +258,7 @@ function render(){if(db)setTimeout(pushModalRender,0);
   if(view.page==="active")m.innerHTML=renderActive();
   else if(view.page==="running")m.innerHTML=renderRunning();
   else if(view.page==="restock"){m.innerHTML=renderRestock();if(!STOCK&&!RS.busy&&!RS.err&&!RS.tried)loadStock(false)}
+  else if(view.page==="templates"){if(!m.contains(lwTemplates.host))m.replaceChildren(lwTemplates.open())}   // stays put when orders sync, so a design in progress isn't disturbed
   else if(view.page==="history")m.innerHTML=renderHistory();
   else if(view.page==="settings")m.innerHTML=renderSettings();
   else if(view.page==="quotes")m.innerHTML=renderQuotes();
@@ -1864,6 +1866,7 @@ window.lwBack=()=>{
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
   const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
+  if(view.page==="templates"&&lwTemplates.back())return true;
   if(view.page!=="active"){go({page:"active"});return true}
   return false};
 function setStatus(o,v){
@@ -2011,10 +2014,14 @@ async function doImport(b){
     catch(_){pendingImport=null;const c=document.getElementById("importConfirm");if(c)c.innerHTML="";toast("Couldn't keep a copy of your current orders first, so nothing was changed. Try again shortly.");return}
     if(!pendingImport)return;
   }
-  BK.data=null;const keepSync=db.sync;db=pendingImport;delete db.exportedAt;db.orders=db.orders.filter(o=>!o.example);
+  BK.data=null;const keepSync=db.sync;db=pendingImport;delete db.exportedAt;const designs=db.designs;delete db.designs;db.orders=db.orders.filter(o=>!o.example);
   normalise();db.sync.lastPull=null;if(keepSync&&keepSync.last)db.sync.last=keepSync.last;
-  pendingImport=null;saveNow();go({page:"active"});toast(`Imported ${db.orders.length} orders`);syncShopify(false);
+  pendingImport=null;saveNow();if(Array.isArray(designs))backDesigns(designs);go({page:"active"});toast(`Imported ${db.orders.length} orders`);syncShopify(false);
 }
+// Templates in a backup come back if they've since been deleted; the ones you have now are left alone
+async function backDesigns(list){
+  try{const have=new Set((await lwDesigns.list()).map(d=>d.id));for(const d of list)if(d&&!have.has(d.id))await lwDesigns.save(d)}
+  catch(_){toast("Your orders are back, but some saved templates couldn't be restored")}}
 document.getElementById("importFile").addEventListener("change",e=>{
   const file=e.target.files[0];e.target.value="";if(!file)return;
   const r=new FileReader();r.onload=()=>{

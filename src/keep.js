@@ -1,3 +1,4 @@
+import { listDesigns } from "./designs.js";
 // Nightly backups and order photos. They live in their own database (FILES), apart from the orders.
 export const FILES_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS backups (id TEXT NOT NULL, part INTEGER NOT NULL, body TEXT NOT NULL, orders INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (id, part))",
@@ -18,7 +19,7 @@ export async function backUp(env, kind = "night", now = Date.now()) {
   const { results } = await env.DB.prepare("SELECT id, body FROM docs WHERE gone = 0 AND id <> 'meta' ORDER BY id").all();
   const meta = await env.DB.prepare("SELECT json_extract(body,'$.settings') AS settings, json_extract(body,'$.sync') AS sync, json_extract(body,'$.lastBackup') AS last FROM docs WHERE id = 'meta' AND gone = 0").first();
   if (!meta && !results.length) return null;   // nothing here yet: never keep an empty copy
-  const text = `{"settings":${meta?.settings || "{}"},"sync":${meta?.sync || "{}"},"lastBackup":${JSON.stringify(meta?.last ?? null)},"exportedAt":"${new Date(now).toISOString()}","orders":[${results.map(r => r.body).join(",")}]}`;
+  const text = `{"settings":${meta?.settings || "{}"},"sync":${meta?.sync || "{}"},"lastBackup":${JSON.stringify(meta?.last ?? null)},"exportedAt":"${new Date(now).toISOString()}","orders":[${results.map(r => r.body).join(",")}],${(await listDesigns(env)).slice(1)}`;
   const id = kind === "night" ? day(now) : new Date(now).toISOString().slice(0, 19).replace(/:/g, "") + "-" + kind, parts = [];
   for (let i = 0, end; i < text.length; i = end) { end = Math.min(text.length, i + PART); if (end < text.length && /[\uD800-\uDBFF]/.test(text[end - 1])) end--; parts.push(text.slice(i, end)); }   // never cut an emoji in half
   await db.batch([db.prepare("DELETE FROM backups WHERE id = ?").bind(id), ...parts.map((p, i) => db.prepare("INSERT INTO backups (id, part, body, orders, at) VALUES (?, ?, ?, ?, ?)").bind(id, i, p, results.length, now))]);
