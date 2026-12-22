@@ -14,13 +14,15 @@ const start = async () => { const e = { DB: d1(SCHEMA), FILES: d1([]), APP_PASSC
 
 test("a template file is kept with its SKUs and comes back the same", async () => { const { go } = await start();
   assert.equal((await go("/api/library/labc1234", "POST", T)).status, 200);
-  const [f] = (await go("/api/library")).j.files; assert.equal(f.name, "Venturi"); assert.deepEqual(f.info, { skus: ["WAL-VEN"], ft: 0.4, pcs: 4, prev: T.prev });
+  const [f] = (await go("/api/library")).j.files; assert.equal(f.name, "Venturi"); assert.deepEqual(f.info, { dir: "", skus: ["WAL-VEN"], ft: 0.4, pcs: 4, prev: T.prev });
   assert.equal((await go("/api/library/labc1234")).j.gz, gz); });
 test("renaming or changing SKUs leaves the file alone; a newer file replaces it", async () => { const { go } = await start(); await go("/api/library/labc1234", "POST", T);
   await go("/api/library/labc1234", "PUT", { ...T, name: 'Venturi "2"', skus: ["WAL-VEN", " WAL-MEM", "WAL-VEN"].map(s => s.trim()) });
   let [f] = (await go("/api/library")).j.files; assert.equal(f.name, 'Venturi "2"'); assert.deepEqual(f.info.skus, ["WAL-VEN", "WAL-MEM"]); assert.equal((await go("/api/library/labc1234")).j.gz, gz);
   await go("/api/library/labc1234", "POST", { ...T, gz: gz + "AAAA", file: "Venturi v4.lbrn2" }); [f] = (await go("/api/library")).j.files; assert.equal(f.file, "Venturi v4.lbrn2"); assert.equal((await go("/api/library/labc1234")).j.gz, gz + "AAAA");
   assert.equal((await go("/api/library/lnotthere", "PUT", T)).status, 404); });
+test("a folder you choose is kept, and an odd one refused", async () => { const { go } = await start(); await go("/api/library/labc1234", "POST", { ...T, dir: " Market stall " });
+  assert.equal((await go("/api/library")).j.files[0].info.dir, "Market stall"); assert.equal((await go("/api/library/labc1234", "PUT", { ...T, dir: "<b>" })).status, 400); });
 test("a deleted template can be put back for 30 days, then goes with its file", async () => { const { e, go } = await start(); await go("/api/library/labc1234", "POST", T); await go("/api/library/labc1234", "DELETE");
   assert.ok((await go("/api/library")).j.files[0].gone > 0); await go("/api/library/labc1234?back=1", "POST"); assert.equal((await go("/api/library")).j.files[0].gone, 0);
   await clearLib(e, Date.now() + 99 * 864e5); assert.equal((await go("/api/library")).j.files.length, 1);   // one in use is never cleared

@@ -11,7 +11,9 @@ export function tidy(d) {
   const name = typeof d?.name === "string" ? d.name.trim() : "";
   if (!name || name.length > 60 || !Array.isArray(d.skus) || d.skus.length > 200 || !d.skus.every(okSku)) return null;
   const p = d.prev, prev = p && [p.w, p.h].every(v => num(v, 1e5) > 0) && typeof p.d === "string" && p.d.length <= 14000 && /^[MLZ\d .-]*$/.test(p.d) ? { w: p.w, h: p.h, d: p.d } : null;
-  return { name, info: { skus: [...new Set(d.skus.map(s => s.trim()))], ft: num(d.ft, 1e4), pcs: Math.round(num(d.pcs, 1e4)), prev } };
+  const dir = typeof d.dir === "string" ? d.dir.trim() : "";   // empty: the app files it by SKU
+  if (dir.length > 40 || /["<>\n]/.test(dir)) return null;
+  return { name, info: { dir, skus: [...new Set(d.skus.map(s => s.trim()))], ft: num(d.ft, 1e4), pcs: Math.round(num(d.pcs, 1e4)), prev } };
 }
 const okFile = d => typeof d?.file === "string" && d.file.length <= 160 && KINDS.test(d.file) && !/[\\/\n]/.test(d.file) && typeof d.gz === "string" && d.gz.length > 20 && !/[^A-Za-z0-9+/=]/.test(d.gz);
 const bad = { status: 400, error: "That isn't a template this can keep" }, big = { status: 413, error: "That file is too large to keep. If it has pictures in it, take them out and try again." };
