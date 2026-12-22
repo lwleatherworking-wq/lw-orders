@@ -10,7 +10,9 @@
   const fail = (code, message) => Object.assign(new Error(message), { code });
   const sleep = ms => new Promise(r => setTimeout(r, ms));
 
-  async function call(path, opt = {}) {
+  window.lwSending = 0;   // changes on their way out: the app never refreshes itself during one
+  async function call(path, opt = {}) { const out = (opt.method || "GET") !== "GET"; if (out) window.lwSending++; try { return await ask(path, opt); } finally { if (out) window.lwSending--; } }
+  async function ask(path, opt) {
     let r; try { r = await fetch(path, { credentials: "same-origin", ...opt }); } catch { throw fail("offline", "No internet connection."); }
     if (r.status === 401) { location.replace("/"); await new Promise(() => {}); }   // signed out: back to the passcode page
     const j = await r.json().catch(() => null);
@@ -71,6 +73,7 @@
   } };
   let saved = null; window.lwSaved = ok => { saved?.(ok); saved = null; };
   const downloads = { async save({ filename, data }) {
+    window.lwHold?.(30);
     const blob = data instanceof Blob ? data : new Blob([data], { type: "application/json" });
     if (window.AndroidBridge) {   // in the Android app: its own save screen
       const text = await new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(blob); });

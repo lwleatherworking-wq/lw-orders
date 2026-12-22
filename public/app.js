@@ -37,6 +37,7 @@ function numOf(n){const m=/^#(\d+)$/.exec(n||"");return m?+m[1]:0}
 function nextNum(){return "#"+(Math.max((db.sync&&db.sync.maxShopify)||0,0,...db.orders.map(o=>numOf(o.num)))+1)}
 /* Orders are kept in this page's private online store (only you can see it, on any device you're signed in on).
    One document per order plus one for settings. A copy also stays in this browser as a safety net. */
+const FR={v:document.documentElement.dataset.v||"",next:"",show:false,at:Date.now(),seen:0,touch:Date.now(),hold:0,going:false};   // new versions of the app
 const P={store:null,col:null,uid:null,written:new Map(),timer:null,busy:false,again:false,mode:"loading",err:null};
 function stable(v){if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";
   if(v&&typeof v==="object")return "{"+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}";
@@ -88,7 +89,7 @@ async function startStore(){
     let local=null;try{local=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}
     db=local&&Array.isArray(local.orders)?local:emptyDb();freshStart=!(local&&local.orders&&local.orders.length);
   }
-  P.mode="online";normalise();render();saveNow();openLink(false);
+  P.mode="online";normalise();freshBack();render();saveNow();openLink(false);
   // Live updates from your other devices
   P.col.onSnapshot(qs=>{
     let changed=false;
@@ -241,7 +242,7 @@ function renderTabbar(on,counts){
 }
 function renderNav(){
   if(!db)return;
-  const an=document.querySelector("#announce .wrap");if(an)an.textContent=announceText();
+  const an=document.querySelector("#announce .wrap");if(an){if(FR.next&&FR.show)an.innerHTML=`A new version of the app is ready. <button class="lnk" data-act="freshNow">Refresh now</button>`;else an.textContent=announceText()};
   const act=db.orders.filter(isActive).length,hist=db.orders.length-act;
   const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Inventory",STOCK?rsLists().now.length:null],["templates","Templates",null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
   const nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,qb=document.getElementById("quotesBtn");
@@ -1975,6 +1976,7 @@ function act(a,b){
     case "export":exportBackup();break;
     case "import":document.getElementById("importFile").click();break;
     case "lbImport":document.getElementById("lbFile").click();break;
+    case "freshNow":freshGo(true);break;
     case "libAdd":lwLib.add();break;
     case "libOpen":lwLib.open(b.dataset.id,b.dataset.ord);break;
     case "libUse":lwLib.use(b.dataset.id,b.dataset.ord,b);break;
@@ -2431,6 +2433,49 @@ document.addEventListener("keydown",e=>{if(e.key==="Escape"&&lbPending)lbClose()
 document.getElementById("lbFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)lbOpen(f)});
 
 let tt;function toast(m){const t=document.getElementById("toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600)}
+
+/* ---------- New versions: the app refreshes itself, but never while you're in the middle of something ---------- */
+function freshBusy(){
+  const a=document.activeElement;
+  return !db||P.mode!=="online"||P.err||window.lwSending>0||Date.now()<FR.hold||PUSH.busy||RS.busy||RS.write||SY.busy||runDrag||
+    PH.open||lbPending||TP||tplFor||etsyImp||pushOpen||lwLib.isOpen()||document.querySelector('[role="dialog"]')||
+    (a&&a.matches("input,textarea,select"))||(a&&a.shadowRoot)||(view.page==="templates"&&lwTemplates.now())||
+    // Something typed on a page that saves with a button
+    (!["order","running"].includes(view.page)&&[...main.querySelectorAll("input:not([type=checkbox]):not([type=radio]),textarea")].some(e=>e.value!==e.defaultValue))}
+// Asks which version is live, at most once a minute
+async function freshCheck(){
+  if(!FR.v)return;
+  if(Date.now()-FR.at>60000){FR.at=Date.now();
+    try{const v=(await(await fetch("/health",{cache:"no-store"})).json()).v;FR.next=v&&v!==FR.v?v:""}catch(_){FR.at=0;return}}
+  if(!FR.next)return;
+  let t={};try{t=JSON.parse(sessionStorage.getItem("lwOrders.fresh")||"{}")}catch(_){}
+  if(t.to===FR.next&&Date.now()-t.at<15*60000)return;   // just tried that one: don't go round in circles
+  // Straight away if you've only just come back to the app, or once you've left it alone for two minutes
+  if(!freshBusy()&&(FR.touch<FR.seen||Date.now()-FR.touch>120000))return freshGo(false);
+  if(!FR.show){FR.show=true;if(db)renderNav()}}
+async function freshGo(asked){
+  if(FR.going)return;FR.going=true;
+  try{
+    clearTimeout(P.timer);await flush();   // everything saved first
+    for(let i=0;i<40&&(P.busy||P.again);i++)await new Promise(r=>setTimeout(r,250));
+    if(P.busy||P.again||P.err||(!asked&&freshBusy())){if(asked)toast("Your last change hasn't saved yet. Try again in a moment.");return}
+    const{page,id,tab,from,ci,filter}=view;
+    sessionStorage.setItem("lwOrders.fresh",JSON.stringify({to:FR.next,at:Date.now(),y:window.scrollY,view:{page,id,tab,from,ci,filter}}));location.reload();
+    await new Promise(r=>setTimeout(r,8000))}
+  catch(e){console.error(e)}finally{FR.going=false}}
+// After refreshing: back to the page you were on
+function freshBack(){
+  try{const t=JSON.parse(sessionStorage.getItem("lwOrders.fresh")||"null");if(!t||!t.view)return;
+    const v=t.view;delete t.view;sessionStorage.setItem("lwOrders.fresh",JSON.stringify(t));
+    if(Date.now()-t.at>60000||(v.page==="order"&&!db.orders.some(o=>o.id===v.id)))return;
+    Object.assign(view,v);setTimeout(()=>{window.scrollTo(0,t.y||0);toast("App updated")},0)}catch(_){}}
+window.lwHold=mins=>{FR.hold=Date.now()+mins*60000};
+for(const t of ["pointerdown","keydown","input","wheel","touchmove"])document.addEventListener(t,()=>{FR.touch=Date.now()},{capture:true,passive:true});
+// Choosing a file or taking a photo leaves the app and comes back: that isn't a time to refresh
+document.addEventListener("click",e=>{if(e.target.type==="file")lwHold(30)},true);
+for(const t of ["change","cancel"])document.addEventListener(t,e=>{if(e.target.type==="file")lwHold(2)},true);
+document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="visible"){FR.seen=Date.now();freshCheck()}});
+setInterval(()=>{if(document.visibilityState==="visible")freshCheck()},60000);
 
 render();
 startStore();

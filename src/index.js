@@ -20,6 +20,16 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
 const FILES = /^\/(app\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
+// Which version of the app's own files is live. Changes when any of them does, so an open app knows to refresh
+const PARTS = ["app.html", "store.js", "templates.js", "library.js", "app.js"];
+export async function version(env, origin) {
+  try {
+    const tags = await Promise.all(PARTS.map(async p => (await env.ASSETS.fetch(new Request(origin + "/" + p, { method: "HEAD" }))).headers.get("etag")));
+    if (!tags.every(Boolean)) return "";
+    const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(tags.map(t => t.replace(/^W\/|"/g, "")).join()));
+    return [...new Uint8Array(h)].slice(0, 8).map(b => b.toString(16).padStart(2, "0")).join("");
+  } catch { return ""; }
+}
 const raw = text => new Response(text, { headers: { ...HEAD, "content-type": "application/json" } });
 const MAX = 900_000, CHANGES = ["draftOrderCreate", "draftOrderComplete", "inventorySetQuantities"];
 // The app may read anything its key allows, but change only these three things
@@ -110,7 +120,7 @@ export default {
   async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await clearLib(env, event.scheduledTime); },
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
-    if (path === "/health") return json({ ok: true });
+    if (path === "/health") return json({ ok: true, v: await version(env, url.origin) });
     if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
     const lacks = ["APP_PASSCODE", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"].filter(k => !env[k]);
     if (lacks.length) return html(page("Setup", `<h1>Not set up yet</h1><p>These are missing from GitHub: ${lacks.join(", ")}.</p>`), 503);
@@ -124,7 +134,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const r = await env.ASSETS.fetch(new Request(url.origin + "/app.html")); return new Response(r.body, { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
+      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path.startsWith("/api/")) {
         try { return await api(req, env, url); }
