@@ -1352,12 +1352,18 @@ function onlineCard(o){
     <div class="money-list">
       <div><span>Payment</span><span>${niceStatus(sh.financial)}</span></div>
       <div><span>Dispatch</span><span>${niceStatus(sh.fulfillment)}</span></div>
-      ${sh.receipt?`<div><span>Etsy receipt</span><span>#${esc(sh.receipt)}</span></div>`:""}
+      ${sh.receipt?`<div><span>Etsy order</span><span>#${esc(sh.receipt)}</span></div>`:""}
+      ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<div><span>Personalisation</span><span class="muted">Not brought over by Etsy</span></div>`:""}
       <div><span>Customer paid</span><span>${gbp(sh.total)}</span></div></div>
     <ul class="items">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
-    ${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}
+    <div class="extlinks">${etsyBtn(o)}${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}</div>
+    ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<p class="hint" style="margin:8px 0 0">Etsy keeps any personalisation on its own order page. If there is some, type it in the Personalisation box on this order so it shows on your job sheet.</p>`:""}
   </section>`;
 }
+
+/* Etsy keeps personalisation to itself: open the order there. The number is copied too, in case Etsy shows its list instead */
+const etsyId=o=>{const r=String((o.shopify&&o.shopify.receipt)||o.etsyReceipt||"");return /^\d{6,14}$/.test(r)?r:""};
+const etsyBtn=o=>etsyId(o)?`<a class="extlink" data-act="etsyOpen" data-r="${etsyId(o)}" href="https://www.etsy.com/your/orders/sold?order_id=${etsyId(o)}" target="_blank" rel="noopener">Open on Etsy ↗</a>`:"";
 
 /* ---------- Running order: the job queue, in the order you choose, with a full job sheet for each ---------- */
 const RUN_FIELDS=[["items","Items to make"],["notes","Order notes"],["spec","Specification"],["cut","Cutting list"],["mats","Materials & hardware"],["stages","Workshop stages"],["bench","My workshop note"],["photos","Photos"],["ship","Deliver to"],["contact","Contact"],["pay","Payment"],["quote","Quote notes"]];
@@ -1425,7 +1431,7 @@ function runBlock(o,k){
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
   if(k==="photos")return `<section class="jb wide" data-phsec="${esc(o.id)}" ${phList(o.id).length?"":"hidden"}>${h()}<div class="phs" data-photos="${esc(o.id)}">${phTiles(o.id,false)}</div></section>`;
   const L=runLines(o,k);
-  if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:`<section class="jb wide">${h()}<p class="muted">${o.shopify&&o.shopify.src==="etsy"?`Nothing came through from Etsy. If this one is personalised, check receipt #${esc(o.shopify.receipt)} on Etsy.`:"No notes on this order."}</p></section>`;
+  if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:`<section class="jb wide">${h()}<p class="muted">${o.shopify&&o.shopify.src==="etsy"?`Nothing came through from Etsy. If this one is personalised, check it on Etsy. ${etsyBtn(o)}`:"No notes on this order."}</p></section>`;
   if(!L.length)return "";
   return `<section class="jb">${h(k==="ship"?`<button class="btn ghost small" data-act="runCopy" data-id="${esc(o.id)}">Copy</button>`:"")}<p>${esc(L.join("\n"))}</p></section>`;
 }
@@ -1881,6 +1887,7 @@ function act(a,b){
     case "ccClear":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to clear";break}CC={};ccKeep();view.ccAsk=false;rsDraw();break;
     case "addMat":MATS().push({id:"m"+Date.now().toString(36),name:b.dataset.name||"",unit:"each",stock:"",low:""});save();rsDraw();if(!b.dataset.name){const a=document.querySelectorAll('[data-mt="name"]');a[a.length-1]?.focus()}break;
     case "delMat":MATS().splice(+b.dataset.i,1);save();rsDraw();break;
+    case "etsyOpen":try{navigator.clipboard.writeText(b.dataset.r).then(()=>toast("Etsy order number copied, in case Etsy opens its order list"),()=>{})}catch(_){}return;
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
