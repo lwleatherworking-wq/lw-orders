@@ -667,7 +667,7 @@ h1{font:400 2.4rem/1.1 var(--f-display)}#tools{margin-left:auto;display:flex;gap
 #bar{display:flex;flex-wrap:wrap;gap:7px;padding:14px 16px;align-items:center}
 #bar button,#sheets button{background:rgb(255 255 255/.1);color:#fff;border-radius:99px;font-size:14px;min-height:44px;padding:0 15px}
 #bar button[aria-pressed=true],#sheets button[aria-pressed=true]{background:#fff;color:#111318}
-#bar #save{margin-left:auto;background:var(--acc);color:#fff;border-radius:6px}
+#bar #quote{margin-left:auto;background:#fff;color:#111318;border-radius:6px}#bar #save{background:var(--acc);color:#fff;border-radius:6px}
 #draw{height:clamp(300px,50vh,620px);padding:0 12px;background-image:linear-gradient(#ffffff0d 1px,transparent 1px),linear-gradient(90deg,#ffffff0d 1px,transparent 1px);background-size:28px 28px}
 #draw svg{width:100%;height:100%;display:block}
 #sheets{display:flex;gap:7px;flex-wrap:wrap;padding:0 16px 12px}
@@ -697,7 +697,7 @@ const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="
 <button class="go" id="make">Make my template</button>
 <details><summary>Fine tuning: sizes, leather, fold and laser bed</summary><div id="groups"></div></details>
 </div>
-<div id="stage"><div id="in"><div id="bar"><button data-v="in">Inside</button><button data-v="beh" hidden>Hidden pockets</button><button data-v="out">Outside</button><button data-v="cut">Template</button><button class="go" id="save">Download SVG</button></div>
+<div id="stage"><div id="in"><div id="bar"><button data-v="in">Inside</button><button data-v="beh" hidden>Hidden pockets</button><button data-v="out">Outside</button><button data-v="cut">Template</button><button id="quote">Add to a quote</button><button class="go" id="save">Download SVG</button></div>
 <div id="sheets" hidden></div><div id="draw"></div><p id="msg" role="status"></p><dl id="facts"></dl><ul id="checks" aria-label="Checks"></ul></div></div></div>
 <section id="low"><div><h2>Pieces to cut</h2><table><thead><tr><th>Piece</th><th>Size, mm</th><th>How many</th></tr></thead><tbody id="list"></tbody></table>
 <p>In LightBurn: red is the outline, blue is stitch and popper holes, green is fold lines and labels. Cut blue and green before red. Set kerf offset in LightBurn, not here.</p></div>
@@ -810,7 +810,14 @@ $('tiles').onclick=e=>{const b=e.target.closest('[data-p]');if(b){pick(b.dataset
 $('again').onclick=()=>{tab=catOf(s.preset);paint()};
 $('undo').onclick=()=>{if(hist.length){s=hist.pop();paint()}};
 $('reset').onclick=()=>{push();s=fresh(s.preset);paint()};
-$('save').onclick=async()=>{const nm=`${PRESETS.find(p=>p[0]==s.preset)[1]}${cardy()?` ${tot()} pocket${s.id>=0?' ID':s.cin>=0?' coin':''}`:''} ${m.sheets.length>1?'sheet '+(sheet+1):'template'}.svg`;
+// What a quote needs from a design: one outline for every piece of leather in one item, laid out side by side in mm with Y going up, as LightBurn has it
+const title=t=>`${PRESETS.find(p=>p[0]==t.preset)[1]}${t.kind=='fold'||t.kind=='holder'?` ${t.ks.reduce((a,b,j)=>a+(j==t.id||j==t.cin?0:b),0)} pocket${t.id>=0?' ID':t.cin>=0?' coin':''}`:''}`;
+const leather=t=>{const d=build(t),out=[];let x=0,y=0,row=0;const all=[...d.uniq.filter(q=>!q.clear&&!q.tpl).flatMap(q=>Array(q.qty).fill([q.label,flatPts(q.c),q.w,q.h])),
+  ...(d.strips||[]).flatMap(q=>{const l=Math.min(q[1],280);return Array(q[3]).fill([q[0],[[0,0],[l,0],[l,q[2]],[0,q[2]]],l,q[2],[q[1],q[2]]])})];   // a long strap is drawn short, but counted at its real length
+ for(const[name,p,w,h,real]of all){if(x&&x+w>620){x=0;y+=row+12;row=0}out.push({layer:0,closed:true,name,...(real?{real}:{}),pts:[...p,p[0]].map(a=>[x+a[0],-(y+a[1])])});x+=w+12;row=Math.max(row,h)}
+ return{name:title(t),data:{shapes:out,layers:[{index:0,name:'Template',type:'Cut'}]},fix:d.checks.filter(c=>!c[0]).map(c=>c[1])}};
+$('quote').onclick=()=>host.dispatchEvent(new CustomEvent('addtoquote',{bubbles:true,composed:true}));
+$('save').onclick=async()=>{const nm=`${title(s)} ${m.sheets.length>1?'sheet '+(sheet+1):'template'}.svg`;
  try{await(await claude.use('downloads')).save({filename:nm,data:new Blob([sheetSVG(m.sheets[sheet],s,false)],{type:'image/svg+xml'})});say('Saved. Import it into LightBurn at full size, in millimetres.')}catch(x){say(x?.code=='declined'?'Download cancelled.':'That didn’t save. Try again.')}};
 let rows=[];
 const list=()=>{$('mine').innerHTML=rows.map(r=>`<li><span>${esc(r.name)}<br><small>${esc((PRESETS.find(p=>p[0]==(OLD[r.s?.preset]||r.s?.preset))||['',''])[1])}</small></span><button data-o="${esc(r.id)}">Open</button><button data-d="${esc(r.id)}">Delete</button></li>`).join('');$('count').textContent=rows.length?`${rows.length} saved`:'None saved yet';$('note').textContent=rows.length?'':'Nothing saved yet. Saved versions show up on your phone and PC.'};
@@ -821,8 +828,9 @@ $('mine').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b
  else if(b.textContent=='Delete')b.textContent='Really delete?';else{b.disabled=true;try{await lwDesigns.remove(b.dataset.d);rows=rows.filter(x=>x.id!=b.dataset.d);list()}catch{b.disabled=false;b.textContent='Delete';$('note').textContent='Couldn’t delete it. Try again.'}}};
 try{const o=JSON.parse(localStorage.getItem('lwTemplates.last'));if(o){s=valid(o);mem=JSON.parse(localStorage.getItem('lwTemplates.each'))||{};mem[catOf(s.preset)]={...s}}}catch{}
 paint();
-return{host,load,back(){if(tab=='start')return false;tab='start';paint();window.scrollTo(0,0);return true}};
+return{host,load,now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start')return false;tab='start';paint();window.scrollTo(0,0);return true}};
 }
 let it=null;
-window.lwTemplates={open(){it||=make();it.load();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back()};
+window.lwTemplates={open(){it||=make();it.load();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
+ now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)}};
 })();

@@ -528,7 +528,7 @@ function renderCosting(o){
   const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
   return `${pick}<div class="two"><div class="stack">
   <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">item${q===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.</span></div>
-  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or import them from your LightBurn template.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>
+  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or bring them in from a LightBurn file or the Templates tab.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>
     <div class="fields" style="margin-bottom:14px">
       <div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div>
       ${cf("leatherRate","Leather £ per sq ft",".01")}
@@ -537,7 +537,7 @@ function renderCosting(o){
       <div><label for="c-hidePrice">Hide / side price £</label><div style="display:flex;gap:6px"><input type="number" id="c-hidePrice" data-c="hidePrice" step=".01" min="0" value="${esc(c.hidePrice)}"><button class="btn ghost small" data-act="rateFromHide" title="Set £ per sq ft from the hide price and size">Use</button></div></div>
     </div>
     <div class="row leather-line line-head lh${hasLib?" lib":""}" aria-hidden="true"><span>Piece</span>${hasLib?"<span>Leather</span>":""}<span>L cm</span><span>W cm</span><span>No.</span><span>£ / sq ft</span><span>Area</span><span></span></div>
-    <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from LightBurn file: ${esc(c.lbFile)}</p>`:""}
+    <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button><button class="add" data-act="tplPick" title="Use a design from the Templates tab">Use a template</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from ${c.lbTpl?"template":"LightBurn file"}: ${esc(c.lbFile)}</p>`:""}
     <div class="need" id="tNeed" aria-live="polite"></div></section>
   <section class="card stitch"><h2>Materials &amp; hardware <span class="tot" id="tMat"></span></h2>
     <div class="row mat-line line-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>£ each</span><span></span></div>
@@ -1862,7 +1862,8 @@ function runRefresh(sel){const y=window.scrollY;render();window.scrollTo(0,y);ma
 window.lwBack=()=>{
   if(!db||PUSH.busy)return !!db;
   if(PH.open){phClose();return true}
-  if(lbPending){lbPending=null;lbRender();return true}
+  if(lbPending){lbClose();return true}
+  if(TP){TP=null;tplRender();return true}
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
   const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
@@ -1882,7 +1883,7 @@ let armedDelete=null;
 function act(a,b){
   const o=cur();
   switch(a){
-    case "nav":go({page:b.dataset.page,from:""});break;
+    case "nav":if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
     case "missOk":view.missing=null;render();break;
     case "ccSend":view.ccAsk=true;rsDraw();document.getElementById("ccAsk")?.scrollIntoView({block:"center"});break;
     case "ccGo":ccSend();break;
@@ -1973,7 +1974,13 @@ function act(a,b){
     case "export":exportBackup();break;
     case "import":document.getElementById("importFile").click();break;
     case "lbImport":document.getElementById("lbFile").click();break;
-    case "lbCancel":lbPending=null;lbRender();break;
+    case "lbCancel":lbClose();break;
+    case "tplPick":tplPick();break;
+    case "tplClose":TP=null;tplRender();break;
+    case "tplTo":tplUse(TP.t,b.dataset.id,-1);break;
+    case "tplNew":{const no=newOrder(),t=TP.t;no.item=t.name;db.orders.push(no);tplUse(t,no.id,-1,no.id);break}
+    case "tplSaved":{const d=TP.list.find(x=>x.id===b.dataset.id);if(d)tplUse({...lwTemplates.from(d.s),name:d.name},TP.id,TP.ci);break}
+    case "tplMake":{const x={id:TP.id,ci:TP.ci};TP=null;tplRender();tplAim(x);go({page:"templates",from:""});toast("Pick a design, then press Add to "+db.orders.find(o=>o.id===x.id).num);break}
     case "lbApply":lbApply();break;
     case "phAdd":phFor=b.dataset.id;document.getElementById("photoFile").click();break;
     case "phOpen":phOpen(b.dataset.id,b.dataset.p);break;
@@ -2295,7 +2302,7 @@ const LB={
       if(dup){dupes++;continue}
       const inner=keep.some(k=>s.bb[0]>=k.bb[0]-.01&&s.bb[1]>=k.bb[1]-.01&&s.bb[2]<=k.bb[2]+.01&&s.bb[3]<=k.bb[3]+.01&&LB.inside(s.pts[0],k.pts));
       if(!inner)keep.push(s)}
-    keep.forEach(s=>{const r=LB.minRect(s.pts);s.len=r.len;s.wid=r.wid});
+    keep.forEach(s=>{if(s.real){[s.len,s.wid]=s.real;s.ar=s.len*s.wid;return}const r=LB.minRect(s.pts);s.len=r.len;s.wid=r.wid});
     // Reading order: top to bottom, left to right (LightBurn's Y goes up)
     keep.sort((a,b)=>Math.abs(b.bb[3]-a.bb[3])>10?b.bb[3]-a.bb[3]:a.bb[0]-b.bb[0]);
     return{pieces:keep,dupes}},
@@ -2303,8 +2310,8 @@ const LB={
   rows(pieces,mode){
     const rows=[];
     pieces.forEach((p,i)=>{const L=+(p.len/10).toFixed(1),W=+(mode==="shape"?p.ar/p.len/10:p.wid/10).toFixed(1);
-      const r=rows.find(r=>Math.abs(r.L-L)<.15&&Math.abs(r.W-W)<.15);
-      if(r){r.no++;r.ids.push(i+1)}else rows.push({L,W,no:1,ids:[i+1],ar:p.ar})});
+      const r=rows.find(r=>r.name===p.name&&Math.abs(r.L-L)<.15&&Math.abs(r.W-W)<.15);
+      if(r){r.no++;r.ids.push(i+1)}else rows.push({L,W,no:1,ids:[i+1],ar:p.ar,name:p.name})});
     return rows}
 };
 let lbPending=null;
@@ -2338,17 +2345,19 @@ function lbRender(){
     ${pieces.map((p,i)=>`<text x="${X((p.bb[0]+p.bb[2])/2)}" y="${Y((p.bb[1]+p.bb[3])/2)}" font-size="${fs}" class="lb-num">${i+1}</text>`).join("")}</svg>`;
   const tot=rows.reduce((a,r)=>a+r.L*r.W*r.no,0)/SQCM,shapeTot=pieces.reduce((a,p)=>a+p.ar,0)/100/SQCM,rectTot=pieces.reduce((a,p)=>a+p.len*p.wid,0)/100/SQCM;
   box.innerHTML=`<div class="lb-card" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
-    <div class="lb-head"><h2 id="lbTitle">Import from LightBurn</h2><button class="x" data-act="lbCancel" aria-label="Close">×</button></div>
-    <p class="hint" style="margin:0 0 10px"><strong>${esc(P.file)}</strong> · one item's pieces. Inner shapes such as stitch holes, slots and engraving are left out.</p>
+    <div class="lb-head"><h2 id="lbTitle">${P.tpl?`Add to ${esc(o.num)}`:"Import from LightBurn"}</h2><button class="x" data-act="lbCancel" aria-label="Close">×</button></div>
+    <p class="hint" style="margin:0 0 10px"><strong>${esc(P.file)}</strong> · one item's pieces. ${P.tpl?"Clear plastic, hardware and zips are left out.":"Inner shapes such as stitch holes, slots and engraving are left out."}</p>
+    ${P.fix&&P.fix.length?`<p class="push-bad" style="margin:0 0 10px">This template still has something to fix: ${esc(P.fix[0])}</p>`:""}
     <div class="lb-body">
       <div class="lb-prev">${svg}</div>
       <div class="lb-side">
+        ${P.tpl&&(o.extras||[]).length?`<div class="lb-sec"><label for="tplItem">For which item</label><select id="tplItem">${[[-1,o.item||"Main item"],...o.extras.map((x,i)=>[i,x.desc||"Extra item "+(i+1)])].map(([i,l])=>`<option value="${i}" ${tgt(o)===(i<0?o:o.extras[i])?"selected":""}>${esc(l)}</option>`).join("")}</select></div>`:""}
         ${P.data.layers.length>1?`<div class="lb-sec"><label>Layers to count</label>${P.data.layers.map(l=>`<label class="lb-chk"><input type="checkbox" data-lblayer="${l.index}" ${P.on.has(l.index)?"checked":""}> ${esc(l.name)} <span class="muted">${esc(l.type==="Scan"?"Fill":l.type==="Cut"?"Line":l.type)}</span></label>`).join("")}</div>`:""}
         <div class="lb-sec"><label>Measure each piece by</label>
           <label class="lb-chk"><input type="radio" name="lbmode" data-lbmode="rect" ${P.mode==="rect"?"checked":""}> The rectangle it's cut from</label>
           <label class="lb-chk"><input type="radio" name="lbmode" data-lbmode="shape" ${P.mode==="shape"?"checked":""}> Its actual shape area</label></div>
         ${rows.length?`<table class="lb-tbl"><thead><tr><th>Piece</th><th class="r">L cm</th><th class="r">W cm</th><th class="r">No.</th></tr></thead><tbody>
-          ${rows.map(r=>`<tr><td>${r.ids.length>1?"Pieces "+r.ids.join(", "):"Piece "+r.ids[0]}</td><td class="r">${r.L}</td><td class="r">${r.W}</td><td class="r">${r.no}</td></tr>`).join("")}</tbody></table>
+          ${rows.map(r=>`<tr><td>${r.name?`${esc(r.name)} <span class="muted">${r.ids.join(", ")}</span>`:r.ids.length>1?"Pieces "+r.ids.join(", "):"Piece "+r.ids[0]}</td><td class="r">${r.L}</td><td class="r">${r.W}</td><td class="r">${r.no}</td></tr>`).join("")}</tbody></table>
           <div class="need" style="margin-top:10px"><div><span>Rectangles</span><span>${fmtFt(rectTot)}</span></div><div><span>Actual shapes</span><span>${fmtFt(shapeTot)}</span></div>
           <div class="strong"><span>Adding per item</span><span>${fmtFt(tot)}</span></div></div>
           ${dupes?`<p class="hint">${dupes} duplicate outline${dupes>1?"s":""} on top of another piece ignored.</p>`:""}`
@@ -2362,18 +2371,56 @@ function lbApply(){
   const P=lbPending,o=cur();if(!P||!o)return;const c=tgt(o).costing;ensureLeather(c);
   const rows=LB.rows(LB.pieces(P.data,P.on).pieces,P.mode);if(!rows.length)return;
   const rate=c.leatherRate!=null&&c.leatherRate!==""?n(c.leatherRate):10,many=rows.length>1;
-  const nr=rows.map((r,i)=>[`${P.file}${many?" · "+(r.ids.length>1?"pieces "+r.ids.join(", "):"piece "+r.ids[0]):""}${P.mode==="shape"?" (shape area)":""}`,r.L,r.W,r.no,rate,c.leatherId||""]);
+  const nr=rows.map((r,i)=>[`${P.file}${r.name?" · "+r.name:many?" · "+(r.ids.length>1?"pieces "+r.ids.join(", "):"piece "+r.ids[0]):""}${P.mode==="shape"?" (shape area)":""}`,r.L,r.W,r.no,rate,c.leatherId||""]);
   if(P.replace)c.leather=nr;else c.leather=c.leather.filter(r=>r[0]||n(r[1])*n(r[2])>0).concat(nr);
-  c.lbFile=P.file;
-  addLog(o,`Leather pieces imported from LightBurn file ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
-  lbPending=null;lbRender();save();render();toast("Pieces imported from LightBurn")}
+  c.lbFile=P.file;c.lbTpl=!!P.tpl;
+  addLog(o,`Leather pieces ${P.tpl?"added from the template":"imported from LightBurn file"} ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
+  lbPending=null;lbRender();save();render();toast(P.tpl?`Leather added to ${o.num}`:"Pieces imported from LightBurn")}
+// Closing without using it. A quote started just for this template goes too, so no empty ones are left behind
+function lbClose(){const P=lbPending;lbPending=null;lbRender();
+  if(P&&P.fresh){db.orders=db.orders.filter(o=>o.id!==P.fresh);save();go({page:"templates",from:""})}}
+
+/* ---------- Templates into quotes: the design's pieces go through the same window as a LightBurn file ---------- */
+let TP=null,tplFor=null;   // TP: the list on screen. tplFor: the order a template is being made for
+const tplAim=x=>{tplFor=x;if(window.lwTemplates&&(x||lwTemplates.host))lwTemplates.label(x?db.orders.find(o=>o.id===x.id)?.num:null)};
+function tplUse(t,id,ci,fresh){
+  const o=db.orders.find(x=>x.id===id);if(!o||!t)return;TP=null;tplRender();tplAim(null);
+  go({page:"order",id,tab:"costing",ci:o.extras&&o.extras[ci]?ci:-1,from:quoteState(o)&&["enquiry","quoted"].includes(o.status)?"quotes":""});
+  lbPending={file:t.name,data:t.data,on:new Set([0]),mode:"rect",replace:null,tpl:true,fix:t.fix,fresh};lbRender()}
+document.addEventListener("addtoquote",()=>{
+  const t=lwTemplates.now();if(!t||!db)return;
+  if(tplFor&&db.orders.some(o=>o.id===tplFor.id))return tplUse(t,tplFor.id,tplFor.ci);
+  TP={step:"order",t,q:""};tplRender()});
+function tplPick(){TP={step:"saved",list:null,err:"",id:cur().id,ci:view.ci};tplRender();
+  const mine=TP;lwDesigns.list().then(l=>{mine.list=l},e=>{mine.err=e&&e.message||"Couldn't load your saved templates."}).then(()=>{if(TP===mine)tplRender()})}
+const tplOrders=q=>{const w=q.trim().toLowerCase(),isQ=o=>["enquiry","quoted"].includes(o.status)?0:1;
+  return db.orders.filter(o=>isActive(o)&&(!w||[o.num,o.item,o.customer&&o.customer.name].join(" ").toLowerCase().includes(w))).sort((a,b)=>isQ(a)-isQ(b)||String(b.created).localeCompare(String(a.created))||String(b.num).localeCompare(String(a.num),"en",{numeric:true}))};
+function tplList(){
+  if(TP.step==="order"){const L=tplOrders(TP.q);return L.length?`<ul class="bk">${L.slice(0,60).map(o=>`<li><span>${esc(o.num)} ${esc(o.item||"Untitled")}<small>${esc((o.customer&&o.customer.name||"").trim()||"No customer")} · ${esc(STATUS[o.status]||"")}</small></span><button class="btn ghost small" data-act="tplTo" data-id="${esc(o.id)}">Add here</button></li>`).join("")}</ul>`:`<p class="muted" style="font-size:.9rem">${TP.q?"Nothing matches that.":"No open quotes or orders yet."}</p>`}
+  if(TP.err)return `<p class="muted" style="font-size:.9rem">${esc(TP.err)}</p>`;
+  if(!TP.list)return `<p class="muted" style="font-size:.9rem">Loading your saved templates…</p>`;
+  return TP.list.length?`<ul class="bk">${TP.list.map(d=>`<li><span>${esc(d.name)}</span><button class="btn ghost small" data-act="tplSaved" data-id="${esc(d.id)}">Use</button></li>`).join("")}</ul>`:`<p class="muted" style="font-size:.9rem">You haven't saved any templates yet.</p>`}
+function tplRender(){
+  let box=document.getElementById("tplModal");if(!TP){if(box)box.remove();return}
+  if(!box){box=document.createElement("div");box.id="tplModal";box.className="lb-wrap";document.body.appendChild(box)}
+  const ord=TP.step==="order";
+  box.innerHTML=`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="tplTitle">
+    <div class="lb-head"><h2 id="tplTitle">${ord?"Add this template to a quote":"Use a template"}</h2><button class="x" data-act="tplClose" aria-label="Close">×</button></div>
+    <p class="hint" style="margin:0 0 12px">${ord?`<strong>${esc(TP.t.name)}</strong> · its pieces fill in the leather on the Costing tab.`:"Its pieces fill in the leather on this costing, the same as a LightBurn file."}</p>
+    <button class="btn" data-act="${ord?"tplNew":"tplMake"}">${ord?"Start a new quote":"Make one in Templates"}</button>
+    <h3 style="font-size:.95rem;margin:18px 0 8px">${ord?"Or add it to one you have":"Your saved templates"}</h3>
+    ${ord&&tplOrders("").length>6?`<input type="search" id="tplQ" aria-label="Search" placeholder="Search customer, item, order no." value="${esc(TP.q)}" style="margin-bottom:6px">`:""}
+    <div id="tplList">${tplList()}</div></div>`}
+document.addEventListener("input",e=>{if(e.target.id==="tplQ"&&TP){TP.q=e.target.value;document.getElementById("tplList").innerHTML=tplList()}});
+document.addEventListener("change",e=>{if(e.target.id!=="tplItem"||!lbPending)return;view.ci=+e.target.value;lbPending.replace=null;render();lbRender()});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&TP){TP=null;tplRender()}});
 document.addEventListener("change",e=>{
   const el=e.target;if(!lbPending||!el.closest("#lbModal"))return;
   if(el.dataset.lblayer!=null){const i=+el.dataset.lblayer;el.checked?lbPending.on.add(i):lbPending.on.delete(i)}
   if(el.dataset.lbmode)lbPending.mode=el.dataset.lbmode;
   if(el.dataset.lbrep!=null)lbPending.replace=el.dataset.lbrep==="1";
   lbRender()});
-document.addEventListener("keydown",e=>{if(e.key==="Escape"&&lbPending){lbPending=null;lbRender()}});
+document.addEventListener("keydown",e=>{if(e.key==="Escape"&&lbPending)lbClose()});
 document.getElementById("lbFile").addEventListener("change",e=>{const f=e.target.files[0];e.target.value="";if(f)lbOpen(f)});
 
 let tt;function toast(m){const t=document.getElementById("toast");t.textContent=m;t.hidden=false;clearTimeout(tt);tt=setTimeout(()=>t.hidden=true,2600)}
