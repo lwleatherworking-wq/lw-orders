@@ -5,6 +5,7 @@ export const SCHEMA = [
   "CREATE INDEX IF NOT EXISTS docs_rev ON docs (rev)",
   "CREATE TABLE IF NOT EXISTS sales (order_id TEXT NOT NULL, variant_id TEXT NOT NULL, qty INTEGER NOT NULL, day TEXT NOT NULL, PRIMARY KEY (order_id, variant_id))",
   "CREATE TABLE IF NOT EXISTS designs (id TEXT PRIMARY KEY, name TEXT NOT NULL, body TEXT NOT NULL, at INTEGER NOT NULL, gone INTEGER NOT NULL DEFAULT 0)",
+  "CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, name TEXT NOT NULL, file TEXT NOT NULL, size INTEGER NOT NULL, info TEXT NOT NULL, at INTEGER NOT NULL, gone INTEGER NOT NULL DEFAULT 0)",
   "CREATE TABLE IF NOT EXISTS facts (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
 ];
 export const okId = id => /^(meta|o_[A-Za-z0-9_\-.~:@+]{1,120})$/.test(id);

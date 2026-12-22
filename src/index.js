@@ -5,6 +5,7 @@ import { glance } from "./glance.js";
 import { sales } from "./sales.js";
 import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto, readPhoto, readThumb, setPhoto, okOrder, okPhoto } from "./keep.js";
 import { listDesigns, saveDesign, dropDesign, okDesign } from "./designs.js";
+import { listLib, addLib, setLib, readLib, markLib, clearLib, okLib } from "./library.js";
 import { page, loginPage, statusPage } from "./pages.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -18,7 +19,7 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-const FILES = /^\/(app\.js|store\.js|templates\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
+const FILES = /^\/(app\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
 const raw = text => new Response(text, { headers: { ...HEAD, "content-type": "application/json" } });
 const MAX = 900_000, CHANGES = ["draftOrderCreate", "draftOrderComplete", "inventorySetQuantities"];
 // The app may read anything its key allows, but change only these three things
@@ -64,6 +65,14 @@ async function api(req, env, url) {
     if (m === "PUT") return json(await setPhoto(env, id, null));   // put back
     const t = await (url.searchParams.has("small") ? readThumb : readPhoto)(env, id); return t ? raw(`{"jpeg":"${t}"}`) : json({ error: "That photo isn't there any more" }, 404);
   }
+  if (path === "/api/library" && m === "GET") return raw(await listLib(env));
+  if (path.startsWith("/api/library/")) {
+    const id = path.slice(13); if (!okLib(id)) return json({ error: "That isn't a template" }, 400);
+    if (m === "GET") { const t = await readLib(env, id); return t ? raw(`{"gz":"${t}"}`) : json({ error: "That template's file isn't there any more" }, 404); }
+    if (m === "DELETE") return json(await markLib(env, id, Date.now()));
+    if (m === "POST" && url.searchParams.has("back")) return json(await markLib(env, id, 0));
+    if (m === "POST" || m === "PUT") { let d; try { d = await req.json(); } catch {} const r = await (m === "POST" ? addLib : setLib)(env, id, d); return json(r, r.status || 200); }
+  }
   if (path === "/api/designs" && m === "GET") return raw(await listDesigns(env));
   if (path.startsWith("/api/designs/")) {
     const id = path.slice(13); if (!okDesign(id)) return json({ error: "That isn't a template" }, 400);
@@ -98,7 +107,7 @@ export async function status(env) {
 }
 
 export default {
-  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); },
+  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await clearLib(env, event.scheduledTime); },
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true });

@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../src/index.js";
+import { SCHEMA } from "../src/docs.js";
+import { makeCookie } from "../src/auth.js";
+import { clearLib, tidy } from "../src/library.js";
+const d1 = schema => { const db = new DatabaseSync(":memory:"); schema.forEach(q => db.exec(q));
+  const st = (sql, a = []) => ({ bind: (...b) => st(sql, b), first: async () => db.prepare(sql).get(...a) ?? null, all: async () => ({ results: db.prepare(sql).all(...a) }), run: async () => db.prepare(sql).run(...a) });
+  return { prepare: q => st(q), batch: async l => { for (const s of l) await s.run(); } }; };
+const O = "https://lw.test", gz = Buffer.from("x".repeat(60)).toString("base64"), T = { name: "Venturi", skus: ["WAL-VEN"], ft: 0.4, pcs: 4, prev: { w: 100, h: 80, d: "M0 0L10 0L10 8Z" }, file: "Venturi v3.lbrn2", size: 1234, gz };
+const start = async () => { const e = { DB: d1(SCHEMA), FILES: d1([]), APP_PASSCODE: "a long test passcode", SHOPIFY_CLIENT_ID: "i", SHOPIFY_CLIENT_SECRET: "s" }, cookie = (await makeCookie(e)).split(";")[0];
+  return { e, go: async (p, method = "GET", body, c = cookie) => { const r = await worker.fetch(new Request(O + p, { method, headers: { cookie: c, origin: O }, body: body && JSON.stringify(body) }), e); return { status: r.status, j: await r.json() }; } }; };
+
+test("a template file is kept with its SKUs and comes back the same", async () => { const { go } = await start();
+  assert.equal((await go("/api/library/labc1234", "POST", T)).status, 200);
+  const [f] = (await go("/api/library")).j.files; assert.equal(f.name, "Venturi"); assert.deepEqual(f.info, { skus: ["WAL-VEN"], ft: 0.4, pcs: 4, prev: T.prev });
+  assert.equal((await go("/api/library/labc1234")).j.gz, gz); });
+test("renaming or changing SKUs leaves the file alone; a newer file replaces it", async () => { const { go } = await start(); await go("/api/library/labc1234", "POST", T);
+  await go("/api/library/labc1234", "PUT", { ...T, name: 'Venturi "2"', skus: ["WAL-VEN", " WAL-MEM", "WAL-VEN"].map(s => s.trim()) });
+  let [f] = (await go("/api/library")).j.files; assert.equal(f.name, 'Venturi "2"'); assert.deepEqual(f.info.skus, ["WAL-VEN", "WAL-MEM"]); assert.equal((await go("/api/library/labc1234")).j.gz, gz);
+  await go("/api/library/labc1234", "POST", { ...T, gz: gz + "AAAA", file: "Venturi v4.lbrn2" }); [f] = (await go("/api/library")).j.files; assert.equal(f.file, "Venturi v4.lbrn2"); assert.equal((await go("/api/library/labc1234")).j.gz, gz + "AAAA");
+  assert.equal((await go("/api/library/lnotthere", "PUT", T)).status, 404); });
+test("a deleted template can be put back for 30 days, then goes with its file", async () => { const { e, go } = await start(); await go("/api/library/labc1234", "POST", T); await go("/api/library/labc1234", "DELETE");
+  assert.ok((await go("/api/library")).j.files[0].gone > 0); await go("/api/library/labc1234?back=1", "POST"); assert.equal((await go("/api/library")).j.files[0].gone, 0);
+  await clearLib(e, Date.now() + 99 * 864e5); assert.equal((await go("/api/library")).j.files.length, 1);   // one in use is never cleared
+  await go("/api/library/labc1234", "DELETE"); await clearLib(e, Date.now() + 31 * 864e5); assert.equal((await go("/api/library")).j.files.length, 0); assert.equal((await go("/api/library/labc1234")).status, 404); });
+test("only template files are accepted, and only when signed in", async () => { const { go } = await start();
+  for (const x of [{ file: "a.exe" }, { file: "../a.lbrn2" }, { gz: "<script>" }, { name: "" }, { skus: "WAL" }, { skus: ['"><img'] }, { skus: ["x".repeat(61)] }]) assert.equal((await go("/api/library/labc1234", "POST", { ...T, ...x })).status, 400, JSON.stringify(x));
+  assert.equal((await go("/api/library/labc1234", "POST", { ...T, gz: "A".repeat(1_600_004) })).status, 413);
+  assert.equal((await go("/api/library", "GET", undefined, "")).status, 401); assert.equal(tidy({ ...T, prev: { w: 1, h: 1, d: 'M0"/>' } }).info.prev, null); });

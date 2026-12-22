@@ -91,5 +91,14 @@
   window.lwDesigns = {   // saved leather templates
     list: async () => (await call("/api/designs")).designs, save: d => call("/api/designs/" + d.id, send("PUT", { name: d.name, s: d.s, at: d.at })), remove: id => call("/api/designs/" + id, { method: "DELETE" }),
   };
+  // Template files are squashed before they're sent, and come back exactly as they were
+  const text64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result.slice(r.result.indexOf(",") + 1)); r.onerror = no; r.readAsDataURL(b); });
+  const through = (blob, s) => new Response(blob.stream().pipeThrough(s)).blob();
+  window.lwLibrary = {
+    list: async () => (await call("/api/library")).files,
+    add: async (t, file) => call("/api/library/" + t.id, send("POST", { ...t, file: file.name, size: file.size, gz: await text64(await through(file, new CompressionStream("gzip"))) })),
+    set: t => call("/api/library/" + t.id, send("PUT", t)), remove: id => call("/api/library/" + id, { method: "DELETE" }), back: id => call("/api/library/" + id + "?back=1", { method: "POST" }),
+    file: async id => { const s = atob((await call("/api/library/" + id)).gz), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return through(new Blob([u]), new DecompressionStream("gzip")); },
+  };
   window.lwSales = () => call("/api/sales");
 })();

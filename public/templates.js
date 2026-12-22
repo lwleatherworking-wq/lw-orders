@@ -637,7 +637,7 @@ h1{font:400 2.4rem/1.1 var(--f-display)}#tools{margin-left:auto;display:flex;gap
 .drop[open]>summary .chev{transform:rotate(180deg)}
 .drop>div{padding:2px 18px 18px}
 .drop,#low>div,#ctl section,#ctl details{background:var(--card);border-radius:10px;padding:18px;border:1px solid var(--edge)}
-#start .drop{padding:0;margin:0}.drop h3{font-size:18px}
+#start .drop{padding:0;margin:0}#lib{margin-top:14px!important}.drop h3{font-size:18px}
 .go4{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:10px}
 .go4 button,.pick button{background:var(--soft);padding:10px 6px;font-size:14px;line-height:1.2;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:6px}
 .go4 button{min-height:126px;border-radius:6px}.go4 svg{width:100%;height:68px;display:block}
@@ -685,6 +685,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;p
 const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="undo" disabled>Undo</button><button id="reset" title="Start this style again">Reset</button></div></header>
 <nav id="tabs" aria-label="What to make"></nav></div>
 <section id="start"><div id="hero"><h2>What are you making?</h2><p>Open a section and pick a style. You can change every size once you’re in.</p><button id="again" hidden></button></div>
+<details id="lib" class="drop"><summary><span><h3>Your own templates</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
 <div id="tiles"></div>
 <details id="saved" class="drop"><summary><span><h3>My templates</h3><small id="count">The ones you’ve saved</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><p id="note">Connecting to your saved templates…</p><ul id="mine"></ul></div></details></section>
 <div id="design"><div id="ctl">
@@ -828,9 +829,9 @@ $('mine').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if(b
  else if(b.textContent=='Delete')b.textContent='Really delete?';else{b.disabled=true;try{await lwDesigns.remove(b.dataset.d);rows=rows.filter(x=>x.id!=b.dataset.d);list()}catch{b.disabled=false;b.textContent='Delete';$('note').textContent='Couldn’t delete it. Try again.'}}};
 try{const o=JSON.parse(localStorage.getItem('lwTemplates.last'));if(o){s=valid(o);mem=JSON.parse(localStorage.getItem('lwTemplates.each'))||{};mem[catOf(s.preset)]={...s}}}catch{}
 paint();
-return{host,load,now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start')return false;tab='start';paint();window.scrollTo(0,0);return true}};
+return{host,load,libCount(k){if(k!=null)$('libn').textContent=k?k+' template'+(k==1?'':'s'):'Files you already cut from, linked to their SKUs'},now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start')return false;tab='start';paint();window.scrollTo(0,0);return true}};
 }
 let it=null;
-window.lwTemplates={open(){it||=make();it.load();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
- now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)}};
+window.lwTemplates={open(){if(!it){it=make();it.host.append(lwLib.el)}it.load();lwLib.panel();lwLib.load();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
+ now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)},libCount:k=>it&&it.libCount(k)};
 })();

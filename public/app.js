@@ -264,7 +264,7 @@ function render(){if(db)setTimeout(pushModalRender,0);
   else if(view.page==="quotes")m.innerHTML=renderQuotes();
   else if(view.page==="setup"){m.innerHTML=renderSetup();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="setup")safeRender()});}
   else if(view.page==="order"){if(!cur())return go({page:"active"});m.innerHTML=renderOrder();if(view.tab==="costing")updateTicket();}
-  phNeed();if(view.page==="settings")bkNeed();
+  phNeed();if(view.page==="settings")bkNeed();lwLib.load();
   document.title=view.page==="order"&&cur()?`${cur().num} · LW Orders`:"LW Orders";
 }
 
@@ -528,7 +528,7 @@ function renderCosting(o){
   const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
   return `${pick}<div class="two"><div class="stack">
   <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">item${q===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.</span></div>
-  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or bring them in from a LightBurn file or the Templates tab.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>
+  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or bring them in from a LightBurn file or the Templates tab.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>${T===o?lwLib.banner(o,c):""}
     <div class="fields" style="margin-bottom:14px">
       <div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div>
       ${cf("leatherRate","Leather £ per sq ft",".01")}
@@ -1357,7 +1357,7 @@ function onlineCard(o){
       ${sh.receipt?`<div><span>Etsy order</span><span>#${esc(sh.receipt)}</span></div>`:""}
       ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<div><span>Personalisation</span><span class="muted">Not brought over by Etsy</span></div>`:""}
       <div><span>Customer paid</span><span>${gbp(sh.total)}</span></div></div>
-    <ul class="items">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
+    <ul class="items">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span>${esc(li.title)}${li.qty>1?` × ${li.qty}`:""}${li.variant||li.sku?`<small>${esc([li.variant,li.sku].filter(Boolean).join(" · "))}</small>`:""}${lwLib.chip(li.sku,o)}</span><span>${gbp(li.price)}</span></li>`).join("")}</ul>
     <div class="extlinks">${etsyBtn(o)}${shopSlug?`<a class="extlink" href="https://admin.shopify.com/store/${encodeURIComponent(shopSlug)}/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}</div>
     ${sh.receipt&&!String(o.spec.personalisation||"").trim()?`<p class="hint" style="margin:8px 0 0">Etsy keeps any personalisation on its own order page. If there is some, type it in the Personalisation box on this order so it shows on your job sheet.</p>`:""}
   </section>`;
@@ -1427,7 +1427,7 @@ function runLines(o,k){
 }
 function runBlock(o,k){
   const tk=o.ticks||{},h=(x="")=>`<h3><span>${RUN_LABEL[k]}</span>${x}</h3>`;
-  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span>${picBtn(i.img,i.title)}<span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
+  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span>${picBtn(i.img,i.title)}<span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}${lwLib.chip(i.sku,o)}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
   if(k==="bench")return `<section class="jb wide">${h()}<textarea data-bench="${esc(o.id)}" aria-label="My workshop note for ${esc(o.num)}" placeholder="Anything to remember at the bench">${esc(o.benchNote||"")}</textarea></section>`;
   if(k==="stages"){const s=runStages(o);return s.length?`<section class="jb wide">${h()}<div class="jstages">${s.map(x=>`<button class="jstage" data-act="runTick" data-id="${esc(o.id)}" data-k="${esc("s:"+x.name)}" aria-pressed="${!!tk["s:"+x.name]}">${esc(x.name)}${x.mins?` · ${minTxt(x.mins)}`:""}</button>`).join("")}</div></section>`:""}
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
@@ -1490,7 +1490,7 @@ function buildRunPdf(){
     d.text(R-8,y+19,o.due?`Due ${fmtDate(o.due)}`:"No due date",{font:"F2",size:10,color:INK,align:"right"});y+=34;
     const sec=(t,fn)=>{ensure(32);d.text(L,y+9,t,{font:"F2",size:8,color:MUTED});y+=12;fn();y+=5};
     c.fields.filter(x=>x[1]).forEach(([k])=>{
-      if(k==="items"){sec(RUN_LABEL[k],()=>runItems(o).forEach(it=>{ensure(18);d.stroke(L,y+1,10,10,INK,.8);para(`${it.qty} × ${it.title}`,{bold:true,size:10.5,in:18});[it.variant,...it.sub,it.sku&&`SKU ${it.sku}`].filter(Boolean).forEach(s=>para(s,{in:18}))}));return}
+      if(k==="items"){sec(RUN_LABEL[k],()=>runItems(o).forEach(it=>{ensure(18);d.stroke(L,y+1,10,10,INK,.8);para(`${it.qty} × ${it.title}`,{bold:true,size:10.5,in:18});[it.variant,...it.sub,it.sku&&`SKU ${it.sku}`,...lwLib.forSku(it.sku).map(t=>`Template: ${t.name} (${t.file})`)].filter(Boolean).forEach(s=>para(s,{in:18}))}));return}
       if(k==="cut"){const q=runCut(o);if(q.rows.length)sec(RUN_LABEL[k],()=>{q.rows.forEach(r=>para(`${r.no} off   ${r.size}   ${r.piece}${r.leather?`  (${r.leather})`:""}`));q.need.forEach(s=>para(s,{size:9,color:MUTED}))});return}
       if(k==="stages"){const s=runLines(o,k);if(s.length)sec(RUN_LABEL[k],()=>{let x=L;ensure(16);s.forEach(t=>{const w=PDF.width(t,9.5,false)+28;if(x+w>R&&x>L){x=L;y+=16;ensure(16)}d.stroke(x,y+1,9,9,INK,.7);d.text(x+14,y+9,t,{size:9.5,color:INK});x+=w});y+=16});return}
       const s=runLines(o,k);if(!s.length)return;
@@ -1863,6 +1863,7 @@ window.lwBack=()=>{
   if(!db||PUSH.busy)return !!db;
   if(PH.open){phClose();return true}
   if(lbPending){lbClose();return true}
+  if(lwLib.isOpen()){lwLib.close();return true}
   if(TP){TP=null;tplRender();return true}
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
@@ -1974,6 +1975,10 @@ function act(a,b){
     case "export":exportBackup();break;
     case "import":document.getElementById("importFile").click();break;
     case "lbImport":document.getElementById("lbFile").click();break;
+    case "libAdd":lwLib.add();break;
+    case "libOpen":lwLib.open(b.dataset.id,b.dataset.ord);break;
+    case "libUse":lwLib.use(b.dataset.id,b.dataset.ord,b);break;
+    case "libBack":lwLib.put(b.dataset.id);break;
     case "lbCancel":lbClose();break;
     case "tplPick":tplPick();break;
     case "tplClose":TP=null;tplRender();break;
@@ -2143,6 +2148,7 @@ function bkHtml(){
     ${L.length?`<ul class="bk">${show.map(b=>`<li><span>${bkWhen(b.at)}<small>${bkWhy(b.id)} · ${b.orders} order${b.orders===1?"":"s"}</small></span><button class="btn ghost small" data-act="bkRestore" data-id="${esc(b.id)}">Restore</button></li>`).join("")}</ul>`:`<p class="muted" style="font-size:.9rem">No copies yet. The first is made once you have an order.</p>`}
     <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-act="bkNow" ${BK.busy?"disabled":""}>${BK.busy?"Backing up…":"Back up now"}</button>${L.length>4?`<button class="btn ghost" data-act="bkAll">${BK.all?"Show fewer":`Show all ${L.length}`}</button>`:""}</div>
     ${BK.data.photos?`<p class="hint" style="margin:10px 0 0">${BK.data.photos} photo${BK.data.photos===1?"":"s"} kept online, using ${BK.data.photoMB<.1?"under 0.1":BK.data.photoMB} MB of about 500 MB. Photos are stored once and aren't part of the nightly copy.</p>`:""}
+    <p class="hint" style="margin:10px 0 0">Template files you upload are stored once too, so keep your originals.</p>
     ${D.length?`<h2 style="margin-top:20px">Recently deleted</h2><p class="hint">Orders deleted in the last 30 days.</p><ul class="bk">${D.map(x=>`<li><span>${esc(x.order.num)} ${esc(x.order.item||"")}<small>${esc((x.order.customer&&x.order.customer.name||"").trim()||"No customer")} · deleted ${bkWhen(x.at)}</small></span><button class="btn ghost small" data-act="bkPut" data-id="${esc(x.order.id)}">Put back</button></li>`).join("")}</ul>`:""}`;
 }
 function bkDraw(){const e=document.getElementById("bkBox");if(e)e.innerHTML=bkHtml()}
@@ -2330,7 +2336,7 @@ function lbRender(){
   if(!P){if(box)box.remove();return}
   const o=cur();if(!o){lbPending=null;if(box)box.remove();return}
   if(!box){box=document.createElement("div");box.id="lbModal";box.className="lb-wrap";document.body.appendChild(box)}
-  const{pieces,dupes}=LB.pieces(P.data,P.on),rows=LB.rows(pieces,P.mode);
+  const{pieces,dupes}=LB.pieces(P.data,P.on),rows=LB.rows(pieces,P.mode),by=P.times||1;rows.forEach(r=>r.no*=by);
   const c=tgt(o).costing;if(P.replace==null)P.replace=!c.leather.some(r=>n(r[1])*n(r[2])>0);
   // Preview drawing
   const all=P.data.shapes.filter(s=>P.on.has(s.layer));const bb=LB.bbox((all.length?all:P.data.shapes).flatMap(s=>s.pts));
@@ -2345,8 +2351,8 @@ function lbRender(){
     ${pieces.map((p,i)=>`<text x="${X((p.bb[0]+p.bb[2])/2)}" y="${Y((p.bb[1]+p.bb[3])/2)}" font-size="${fs}" class="lb-num">${i+1}</text>`).join("")}</svg>`;
   const tot=rows.reduce((a,r)=>a+r.L*r.W*r.no,0)/SQCM,shapeTot=pieces.reduce((a,p)=>a+p.ar,0)/100/SQCM,rectTot=pieces.reduce((a,p)=>a+p.len*p.wid,0)/100/SQCM;
   box.innerHTML=`<div class="lb-card" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
-    <div class="lb-head"><h2 id="lbTitle">${P.tpl?`Add to ${esc(o.num)}`:"Import from LightBurn"}</h2><button class="x" data-act="lbCancel" aria-label="Close">×</button></div>
-    <p class="hint" style="margin:0 0 10px"><strong>${esc(P.file)}</strong> · one item's pieces. ${P.tpl?"Clear plastic, hardware and zips are left out.":"Inner shapes such as stitch holes, slots and engraving are left out."}</p>
+    <div class="lb-head"><h2 id="lbTitle">${P.tpl||P.lib?`Add to ${esc(o.num)}`:"Import from LightBurn"}</h2><button class="x" data-act="lbCancel" aria-label="Close">×</button></div>
+    <p class="hint" style="margin:0 0 10px"><strong>${esc(P.file)}</strong> · ${P.times>1?`${P.times} on this order, so each piece is counted ${P.times} times`:"one item's pieces"}. ${P.tpl?"Clear plastic, hardware and zips are left out.":"Inner shapes such as stitch holes, slots and engraving are left out."}</p>
     ${P.fix&&P.fix.length?`<p class="push-bad" style="margin:0 0 10px">This template still has something to fix: ${esc(P.fix[0])}</p>`:""}
     <div class="lb-body">
       <div class="lb-prev">${svg}</div>
@@ -2358,8 +2364,8 @@ function lbRender(){
           <label class="lb-chk"><input type="radio" name="lbmode" data-lbmode="shape" ${P.mode==="shape"?"checked":""}> Its actual shape area</label></div>
         ${rows.length?`<table class="lb-tbl"><thead><tr><th>Piece</th><th class="r">L cm</th><th class="r">W cm</th><th class="r">No.</th></tr></thead><tbody>
           ${rows.map(r=>`<tr><td>${r.name?`${esc(r.name)} <span class="muted">${r.ids.join(", ")}</span>`:r.ids.length>1?"Pieces "+r.ids.join(", "):"Piece "+r.ids[0]}</td><td class="r">${r.L}</td><td class="r">${r.W}</td><td class="r">${r.no}</td></tr>`).join("")}</tbody></table>
-          <div class="need" style="margin-top:10px"><div><span>Rectangles</span><span>${fmtFt(rectTot)}</span></div><div><span>Actual shapes</span><span>${fmtFt(shapeTot)}</span></div>
-          <div class="strong"><span>Adding per item</span><span>${fmtFt(tot)}</span></div></div>
+          <div class="need" style="margin-top:10px"><div><span>Rectangles</span><span>${fmtFt(rectTot*by)}</span></div><div><span>Actual shapes</span><span>${fmtFt(shapeTot*by)}</span></div>
+          <div class="strong"><span>${by>1?`Adding for ${by}`:"Adding per item"}</span><span>${fmtFt(tot)}</span></div></div>
           ${dupes?`<p class="hint">${dupes} duplicate outline${dupes>1?"s":""} on top of another piece ignored.</p>`:""}`
           :`<p class="hint">No closed outlines on the ticked layers. Tick another layer, or check the outlines are closed in LightBurn.</p>`}
         ${c.leather.some(r=>n(r[1])*n(r[2])>0)?`<div class="lb-sec"><label class="lb-chk"><input type="radio" name="lbrep" data-lbrep="1" ${P.replace?"checked":""}> Replace the ${c.leather.length} piece${c.leather.length>1?"s":""} already on this costing</label>
@@ -2369,13 +2375,14 @@ function lbRender(){
 }
 function lbApply(){
   const P=lbPending,o=cur();if(!P||!o)return;const c=tgt(o).costing;ensureLeather(c);
-  const rows=LB.rows(LB.pieces(P.data,P.on).pieces,P.mode);if(!rows.length)return;
+  const rows=LB.rows(LB.pieces(P.data,P.on).pieces,P.mode);if(!rows.length)return;rows.forEach(r=>r.no*=P.times||1);
   const rate=c.leatherRate!=null&&c.leatherRate!==""?n(c.leatherRate):10,many=rows.length>1;
   const nr=rows.map((r,i)=>[`${P.file}${r.name?" · "+r.name:many?" · "+(r.ids.length>1?"pieces "+r.ids.join(", "):"piece "+r.ids[0]):""}${P.mode==="shape"?" (shape area)":""}`,r.L,r.W,r.no,rate,c.leatherId||""]);
   if(P.replace)c.leather=nr;else c.leather=c.leather.filter(r=>r[0]||n(r[1])*n(r[2])>0).concat(nr);
-  c.lbFile=P.file;c.lbTpl=!!P.tpl;
-  addLog(o,`Leather pieces ${P.tpl?"added from the template":"imported from LightBurn file"} ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
-  lbPending=null;lbRender();save();render();toast(P.tpl?`Leather added to ${o.num}`:"Pieces imported from LightBurn")}
+  c.libs=[...new Set([...(P.replace?[]:c.libs||[]),...(P.lib?[P.lib]:[])])];
+  c.lbFile=P.file;c.lbTpl=!!(P.tpl||P.lib);
+  addLog(o,`Leather pieces ${P.tpl||P.lib?"added from the template":"imported from LightBurn file"} ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
+  lbPending=null;lbRender();save();render();toast(P.tpl||P.lib?`Leather added to ${o.num}`:"Pieces imported from LightBurn")}
 // Closing without using it. A quote started just for this template goes too, so no empty ones are left behind
 function lbClose(){const P=lbPending;lbPending=null;lbRender();
   if(P&&P.fresh){db.orders=db.orders.filter(o=>o.id!==P.fresh);save();go({page:"templates",from:""})}}
@@ -2410,7 +2417,7 @@ function tplRender(){
     <button class="btn" data-act="${ord?"tplNew":"tplMake"}">${ord?"Start a new quote":"Make one in Templates"}</button>
     <h3 style="font-size:.95rem;margin:18px 0 8px">${ord?"Or add it to one you have":"Your saved templates"}</h3>
     ${ord&&tplOrders("").length>6?`<input type="search" id="tplQ" aria-label="Search" placeholder="Search customer, item, order no." value="${esc(TP.q)}" style="margin-bottom:6px">`:""}
-    <div id="tplList">${tplList()}</div></div>`}
+    <div id="tplList">${tplList()}</div>${ord?"":lwLib.pickList()}</div>`}
 document.addEventListener("input",e=>{if(e.target.id==="tplQ"&&TP){TP.q=e.target.value;document.getElementById("tplList").innerHTML=tplList()}});
 document.addEventListener("change",e=>{if(e.target.id!=="tplItem"||!lbPending)return;view.ci=+e.target.value;lbPending.replace=null;render();lbRender()});
 document.addEventListener("keydown",e=>{if(e.key==="Escape"&&TP){TP=null;tplRender()}});
