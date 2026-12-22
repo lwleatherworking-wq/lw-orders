@@ -19,7 +19,11 @@ public class UpdateReceiver extends BroadcastReceiver {
     @Override
     @SuppressWarnings("deprecation")
     public void onReceive(Context c, Intent i) {
-        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) { updated(c); return; }
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(i.getAction())) {
+            PendingResult hold = goAsync();
+            new Thread(() -> { try { updated(c); } finally { hold.finish(); } }).start();
+            return;
+        }
         if (!RESULT.equals(i.getAction())) return;
         int status = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
@@ -37,7 +41,13 @@ public class UpdateReceiver extends BroadcastReceiver {
         NotificationManager m = c.getSystemService(NotificationManager.class);
         m.createNotificationChannel(new NotificationChannel("updates", c.getString(R.string.updates), NotificationManager.IMPORTANCE_HIGH));
         PendingIntent tap = PendingIntent.getActivity(c, 5, new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        m.notify("update", 2, new Notification.Builder(c, "updates").setSmallIcon(R.drawable.ic_alert).setColor(0xFFF05020).setContentTitle(c.getString(R.string.updated))
-                .setContentText(c.getString(R.string.updated_open, "1." + BuildNumber.of(c))).setContentIntent(tap).setAutoCancel(true).build());
+        Notification done = new Notification.Builder(c, "updates").setSmallIcon(R.drawable.ic_alert).setColor(0xFFF05020).setContentTitle(c.getString(R.string.updated))
+                .setContentText(c.getString(R.string.updated_open, "1." + BuildNumber.of(c))).setContentIntent(tap).setAutoCancel(true).build();
+        // While it's still swapping the app over, Android can throw this away: put it up again if it isn't there
+        for (int go = 0; go < 3; go++) {
+            m.notify("update", 2, done);
+            try { Thread.sleep(2000); } catch (InterruptedException e) { return; }
+            for (android.service.notification.StatusBarNotification s : m.getActiveNotifications()) if ("update".equals(s.getTag())) return;
+        }
     }
 }

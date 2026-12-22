@@ -220,6 +220,7 @@ public class PhoneTest extends Instrumentation {
         check(c.getSystemService(NotificationManager.class).getActiveNotifications().length == 1, "a summary before 7:30");
         Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(8, 0)));
         Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(9, 0)));   // only once a day
+        Thread.sleep(2000);   // Android takes a moment to put one up
         int mornings = 0;
         for (android.service.notification.StatusBarNotification sb : c.getSystemService(NotificationManager.class).getActiveNotifications()) if ("morning".equals(sb.getTag())) {
             mornings++;
