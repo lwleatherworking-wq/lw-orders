@@ -1679,13 +1679,13 @@ async function loadStock(manual){
   RS.busy=true;if(view.page==="restock")safeRender();
   try{
     const call=async input=>gqlPayload(await mcp.callTool(SHOPIFY,"graphql_query",input,{cache:false}));
-    const v=[];let after=null,pages=0,untracked=0;
+    const v=[],u=[];let after=null,pages=0,untracked=0;   // u: sold, but Shopify isn't counting them
     do{
       const d=await call({query:STOCK_Q,first:100,...(after?{after}:{})}),c=d.productVariants;
       if(!c||!Array.isArray(c.nodes))throw {code:"tool_error",message:"Shopify's answer didn't include any stock."};
       c.nodes.forEach(x=>{const it=x.inventoryItem||{},lv=arr(it.inventoryLevels&&it.inventoryLevels.nodes).filter(l=>l.location&&!l.location.isFulfillmentService);
-        if(!it.tracked){untracked++;return}
-        if(!lv.length)return;
+        if(!it.tracked)untracked++;
+        if(!it.tracked||!lv.length){u.push({p:(x.product&&x.product.title)||"Item",t:x.title==="Default Title"?"":x.title||"",sku:x.sku||"",img:picOk(x.product?.featuredMedia?.preview?.image?.url)});return}
         v.push({id:String(x.id).split("/").pop(),item:it.id,loc:lv[0].location.id,p:(x.product&&x.product.title)||"Item",t:x.title==="Default Title"?"":x.title||"",sku:x.sku||"",img:picOk((arr(x.media&&x.media.nodes)[0]||{}).preview?.image?.url||x.product?.featuredMedia?.preview?.image?.url),on:qtyOf(lv[0],"on_hand"),com:qtyOf(lv[0],"committed"),sold:0})});
       after=c.pageInfo&&c.pageInfo.hasNextPage?c.pageInfo.endCursor:null;pages++;
     }while(after&&pages<20);
@@ -1695,7 +1695,7 @@ async function loadStock(manual){
       sales=true;days=r.days;loose=r.loose;const by=new Map(v.map(x=>[x.id,x]));
       r.sold.forEach(([id,q])=>{const x=by.get(String(id));if(x)x.sold=q})
     }catch(e){console.error(e)}
-    STOCK={at:new Date().toISOString(),v,untracked,loose,sales,days};RS.err=null;
+    STOCK={at:new Date().toISOString(),v,u,untracked,loose,sales,days};RS.err=null;
     try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
     if(manual)toast("Stock checked");
   }catch(e){RS.err="Couldn't check stock. "+(SYNC_MSG[e&&e.code]&&e.code!=="tool_error"?SYNC_MSG[e.code]:(e&&e.message)||"Try again shortly.")}

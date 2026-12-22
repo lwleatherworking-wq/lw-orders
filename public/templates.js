@@ -832,9 +832,9 @@ $('mine').onclick=async e=>{const b=e.target.closest('button');if(!b)return;if('
  else if(b.textContent=='Delete')b.textContent='Really delete?';else{b.disabled=true;try{await lwDesigns.remove(b.dataset.d);rows=rows.filter(x=>x.id!=b.dataset.d);list()}catch{b.disabled=false;b.textContent='Delete';$('note').textContent='Couldn’t delete it. Try again.'}}};
 try{const o=JSON.parse(localStorage.getItem('lwTemplates.last'));if(o){s=valid(o);mem=JSON.parse(localStorage.getItem('lwTemplates.each'))||{};mem[catOf(s.preset)]={...s}}}catch{}
 paint();
-return{host,load,libCount(k){if(k!=null)$('libn').textContent=k?k+' template'+(k==1?'':'s'):'Files you already cut from, linked to their SKUs'},now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start'){if(!sel)return false;sel='';list();return true}tab='start';paint();window.scrollTo(0,0);return true}};
+return{host,load,libCount(k,miss){if(k!=null)$('libn').textContent=(k?k+' template'+(k==1?'':'s'):'Files you already cut from, linked to their SKUs')+(miss?' · '+miss+' product'+(miss==1?'':'s')+' missing one':'')},now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start'){if(!sel)return false;sel='';list();return true}tab='start';paint();window.scrollTo(0,0);return true}};
 }
 let it=null;
-window.lwTemplates={open(){if(!it){it=make();it.host.append(lwLib.el)}it.load();lwLib.panel();lwLib.load();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
- now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)},libCount:k=>it&&it.libCount(k)};
+window.lwTemplates={open(){if(!it){it=make();it.host.append(lwLib.el)}it.load();lwLib.panel();lwLib.load();lwLib.shop();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
+ now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)},libCount:(k,m)=>it&&it.libCount(k,m)};
 })();

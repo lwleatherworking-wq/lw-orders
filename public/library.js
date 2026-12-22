@@ -30,7 +30,7 @@ const lwLib=(()=>{
   /* ---- SKUs you sell: from the shop's stock list, plus any seen on orders ---- */
   function catalog(){
     const by=new Map(),add=(sku,p,t)=>{const k=key(sku);if(k&&!/["<>\n]/.test(k)&&k.length<=60&&!by.has(k))by.set(k,{sku:String(sku).trim(),p:p||"",t:t||""})};
-    if(STOCK)STOCK.v.forEach(x=>add(x.sku,x.p,x.t));
+    if(STOCK)[...STOCK.v,...(STOCK.u||[])].forEach(x=>add(x.sku,x.p,x.t));
     db.orders.forEach(o=>((o.shopify&&o.shopify.items)||[]).forEach(i=>add(i.sku,i.title,i.variant)));
     return[...by.values()]}
   const nameOf=s=>{const x=catalog().find(c=>key(c.sku)===key(s));return x?[x.p,x.t].filter(Boolean).join(", "):""};
@@ -40,10 +40,19 @@ const lwLib=(()=>{
     const hit=all.filter(x=>f.includes("-"+norm(x.sku)+"-"));if(hit.length)return hit.map(x=>x.sku);
     const m=f.match(/[A-Z]{3}(-[A-Z0-9]+)+/g)||[];for(const c of m){const p=c.split("-").filter(Boolean);while(p.length>1){const s=all.filter(x=>norm(x.sku).startsWith(p.join("-")+"-"));if(s.length)return s.map(x=>x.sku);p.pop();if(p.length<2)break}}
     return[]}
-  function find(d){
-    const all=catalog(),q=d.q.trim().toLowerCase(),words=q?null:(d.name+" "+d.file).toLowerCase().replace(KIND,"").split(/[^a-z0-9]+/).filter(w=>w.length>3&&!/^(leather|template|holder|wallet|case|belt|final|copy|badalassi|pueblo)$/.test(w));
-    const L=q?all.filter(x=>q.split(/\s+/).every(w=>(x.sku+" "+x.p+" "+x.t).toLowerCase().includes(w))):words.length?all.filter(x=>words.some(w=>x.p.toLowerCase().includes(w))):[];
-    const by=new Map();L.forEach(x=>{const k=x.p||x.sku;by.has(k)?by.get(k).push(x):by.set(k,[x])});return[...by]}
+  // Everything on sale, by product, and whether its SKUs have a template
+  function products(){
+    const m=new Map(),have=new Set(live().flatMap(t=>t.info.skus.map(key)));
+    if(STOCK)[...STOCK.v,...(STOCK.u||[])].forEach(x=>{const o=m.get(x.p)||{p:x.p,img:"",V:new Map()};o.img=o.img||picOk(x.img);if(key(x.sku))o.V.has(key(x.sku))||o.V.set(key(x.sku),{sku:x.sku.trim(),t:x.t});m.set(x.p,o)});
+    const skip=(db.settings&&db.settings.tplSkip)||{};
+    return[...m.values()].map(o=>{const V=[...o.V.values()],K=V.map(v=>key(v.sku)),said=[...K,o.p].map(k=>skip[k]).find(x=>x!=null);
+      return{...o,V,left:V.filter(v=>!have.has(key(v.sku))),dir:autoDir(K,o.p),off:said==null?K.some(k=>/^MER-/.test(k)):said}})
+      .map(o=>({...o,state:o.V.length&&!o.left.length?"done":o.off?"off":o.left.length<o.V.length?"part":"none"}))}
+  function skipIt(p,v){const x=products().find(o=>o.p===p);if(!x)return;const s={...(db.settings.tplSkip||{})};[...x.V.map(o=>key(o.sku)),p].forEach(k=>delete s[k]);s[x.V.length?key(x.V[0].sku):p]=v;db.settings.tplSkip=s;saveNow();panel()}
+  // The shop's product list, fetched if this device hasn't got a recent one
+  let asked=0;
+  function shop(then){if(STOCK&&STOCK.u&&Date.now()-new Date(STOCK.at)<12*36e5)return;if(Date.now()-asked<120000)return;
+    if(!RS.busy){asked=Date.now();loadStock(false).then(()=>{panel();then&&then()})}}
 
   /* ---- folders, the same as the sections in the shop. Filed by SKU unless you choose one ---- */
   const DIRS=[["Wallets & Card Holders",/^WAL-/,/wallet|card ?holder|bifold|trifold|money ?clip|purse/],["Sunglasses Cases",/^SGC-/,/sunglass|glasses/],["Bags",/^BAG-/,/\bbag|tote|satchel|dopp/],["Belts",/^BLT-/,/\bbelt\b(?! (key|clip|loop))/],
@@ -64,24 +73,49 @@ const lwLib=(()=>{
 
   /* ---- list on the Templates page ---- */
   const el=document.createElement("div");el.slot="library";el.className="lib";
+  let show="";   // "miss" or "done" while that list of products is open
+  function counter(A){
+    if(!STOCK)return`<p class="hint">${RS.err?esc(RS.err):"Counting your products…"}</p>`;
+    const on=A.filter(x=>x.state!=="off"),done=on.filter(x=>x.state==="done").length,miss=on.length-done,sk=on.reduce((a,x)=>a+x.V.length,0),left=on.reduce((a,x)=>a+x.left.length,0),part=on.filter(x=>x.state==="part").length;
+    if(!on.length)return"";
+    return`<div class="libcount"><button data-lib2="done" aria-pressed="${show==="done"}"><b>${done}</b><span>${done===1?"product has":"products have"} a template</span></button><button data-lib2="miss" aria-pressed="${show==="miss"}"><b class="${miss?"owe":""}">${miss}</b><span>${miss===1?"product is":"products are"} missing one</span></button></div>
+      <div class="libbar" role="img" aria-label="${done} of ${on.length} products have a template"><i style="width:${(done/on.length*100).toFixed(1)}%"></i></div>
+      <p class="hint libsub">${sk-left} of ${plural(sk,"SKU")} linked${part?`. ${plural(part,"missing product")} ${part===1?"has":"have"} some sizes or colours linked but not all`:""}.</p>`}
+  const thumb=x=>x.img?`<img class="libimg" alt="" loading="lazy" src="${esc(picAt(x.img,120))}">`:`<span class="libimg"></span>`;
+  function listing(A){
+    const want=show==="miss"?["part","none"]:["done"],R=A.filter(x=>want.includes(x.state)),off=show==="miss"?A.filter(x=>x.state==="off"):[],m=new Map();
+    R.forEach(x=>m.has(x.dir)?m.get(x.dir).push(x):m.set(x.dir,[x]));
+    const row=x=>{const T=[...new Map(x.V.flatMap(v=>forSku(v.sku)).map(t=>[t.id,t])).values()],k=x.state==="done"?x.V:x.left;
+      return`<li>${thumb(x)}<span>${esc(x.p)}<small>${!x.V.length?"No SKU in Shopify. Add one there first.":(x.state==="part"?`Still missing ${x.left.length} of ${x.V.length}: `:"")+esc(k.slice(0,4).map(v=>v.sku).join(", "))+(k.length>4?` and ${k.length-4} more`:"")}</small></span><span class="libdo">${x.state==="off"?`<button class="btn ghost small" data-lib2="need" data-p="${esc(x.p)}">It does need one</button>`:x.state==="done"?T.slice(0,3).map(t=>`<button class="btn ghost small" data-act="libOpen" data-id="${t.id}">${T.length>1?esc(t.name):"See template"}</button>`).join(""):`${!x.V.length?"":x.state==="part"&&T.length===1?`<button class="btn small" data-lib2="rest" data-p="${esc(x.p)}" data-id="${T[0].id}">Link the rest</button>`:`<button class="btn small" data-lib2="add" data-p="${esc(x.p)}">Add template</button>`}<button class="btn ghost small" data-lib2="skip" data-p="${esc(x.p)}">Not needed</button>`}</span></li>`};
+    return`<div class="libat"><button class="btn ghost small" data-lib2="up">← All folders</button><b>${show==="miss"?"Missing a template":"Has a template"}</b></div>
+      ${R.length?dirNames().filter(d=>m.has(d)).map(d=>`<h4>${esc(d)} <small>${m.get(d).length}</small></h4><ul class="libprod">${m.get(d).map(row).join("")}</ul>`).join(""):`<p class="hint">${show==="miss"?"Nothing missing. Every product has a template.":"None yet."}</p>`}
+      ${off.length?`<details class="libgone" ${offOpen?"open":""}><summary>Marked as not needing one (${off.length})</summary><ul class="libprod">${off.map(row).join("")}</ul></details>`:""}`}
+  let offOpen=false;el.addEventListener("toggle",e=>{if(show==="miss"&&e.target.contains(e.target.querySelector("[data-lib2=need]")))offOpen=e.target.open},true);
   function panel(){
     const L=live(),gone=(rows||[]).filter(t=>t.gone),q=(el.querySelector("#libQ")?.value||"").trim().toLowerCase(),focus=document.activeElement?.id==="libQ";
     const S=L.filter(t=>!q||[t.name,t.file,dirOf(t),...t.info.skus].join(" ").toLowerCase().includes(q));
-    const dirs=byDir(L),here=sel&&dirs.find(x=>x[0]===sel);if(!here&&rows)sel="";
+    const A=products(),dirs=byDir(L),here=sel&&dirs.find(x=>x[0]===sel);if(!here&&rows)sel="";
     const cover=T=>{const x=T.find(y=>y.info.prev);return x?draw(x):`<svg class="dirpic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.700l2 2.500h8.300A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/></svg>`};
     const grid=T=>`<div class="libgrid">${T.map(t=>`<button class="libtile libgo" data-act="libOpen" data-id="${t.id}"><span class="libpic">${draw(t)}</span><b>${esc(t.name)}</b><small>${t.info.skus.length?esc(t.info.skus[0])+(t.info.skus.length>1?` +${t.info.skus.length-1}`:""):`<span class="owe">No SKU yet</span>`}</small></button>`).join("")}</div>`;
     el.innerHTML=`<div class="libtop"><button class="btn" data-act="libAdd">Upload templates</button>${L.length>7?`<input type="search" id="libQ" aria-label="Search your templates" placeholder="Search name or SKU" value="${esc(q)}">`:""}</div>
-      ${err?`<p class="hint">${esc(err)}</p>`:!rows?`<p class="hint">Loading your templates…</p>`:L.length?(S.length?q?grid(S):here?`<div class="libat"><button class="btn ghost small" data-lib2="up">← All folders</button><b>${esc(sel)}</b></div>${grid(here[1])}`:`<div class="libgrid">${dirs.map(([d,T])=>`<button class="libtile" data-lib2="dir" data-dir="${esc(d)}"><span class="libpic">${cover(T)}</span><b>${esc(d)}</b><small>${plural(T.length,"template")}</small></button>`).join("")}</div>`:`<p class="hint">Nothing matches that.</p>`):`<p class="hint">Upload the LightBurn files you already cut from and link each one to its SKU. When an order comes in with that SKU, the template shows on it. SVG, DXF, PDF and AI files can be kept too.</p>`}
+      ${rows&&!err&&!q?counter(A):""}
+      ${err?`<p class="hint">${esc(err)}</p>`:!rows?`<p class="hint">Loading your templates…</p>`:show&&!q&&STOCK?listing(A):L.length?(S.length?q?grid(S):here?`<div class="libat"><button class="btn ghost small" data-lib2="up">← All folders</button><b>${esc(sel)}</b></div>${grid(here[1])}`:`<div class="libgrid">${dirs.map(([d,T])=>`<button class="libtile" data-lib2="dir" data-dir="${esc(d)}"><span class="libpic">${cover(T)}</span><b>${esc(d)}</b><small>${plural(T.length,"template")}</small></button>`).join("")}</div>`:`<p class="hint">Nothing matches that.</p>`):`<p class="hint">Upload the LightBurn files you already cut from and link each one to its SKU. When an order comes in with that SKU, the template shows on it. SVG, DXF, PDF and AI files can be kept too.</p>`}
       ${gone.length?`<details class="libgone"><summary>Deleted in the last 30 days (${gone.length})</summary><ul class="bk">${gone.map(t=>`<li><span>${esc(t.name)}<small>${esc(t.info.skus.join(", ")||t.file)}</small></span><button class="btn ghost small" data-act="libBack" data-id="${t.id}">Put back</button></li>`).join("")}</ul></details>`:""}`;
     if(focus){const i=el.querySelector("#libQ");i?.focus();i?.setSelectionRange(99,99)}
-    window.lwTemplates?.libCount?.(rows?L.length:null)}
-  const up=()=>{if(!sel)return false;const was=sel;sel="";panel();[...el.querySelectorAll("[data-dir]")].find(b=>b.dataset.dir===was)?.focus({preventScroll:true});return true};
-  el.addEventListener("click",e=>{const b=e.target.closest("[data-lib2]");if(!b)return;if(b.dataset.lib2==="up")return up();sel=b.dataset.dir;panel();el.querySelector("[data-lib2=up]")?.focus({preventScroll:true});if(el.getBoundingClientRect().top<60)el.scrollIntoView({block:"start"})});
+    window.lwTemplates?.libCount?.(rows?L.length:null,STOCK?A.filter(x=>x.state==="part"||x.state==="none").length:0)}
+  const up=()=>{if(show){show="";panel();return true}if(!sel)return false;const was=sel;sel="";panel();[...el.querySelectorAll("[data-dir]")].find(b=>b.dataset.dir===was)?.focus({preventScroll:true});return true};
+  el.addEventListener("click",e=>{const b=e.target.closest("[data-lib2]");if(!b)return;const k=b.dataset.lib2,x=b.dataset.p!=null&&products().find(o=>o.p===b.dataset.p);if(k==="up")return up();
+    if(k==="miss"||k==="done"){show=show===k?"":k;sel="";return panel()}
+    if(k==="skip"||k==="need")return skipIt(b.dataset.p,k==="skip");
+    if(k==="add"&&x)return choose(0,x.left.map(v=>v.sku));
+    if(k==="rest"&&x){edit(byId(b.dataset.id));const d=D.list[0];x.left.forEach(v=>d.skus.push(v.sku));D.dirty=true;return skuPaint(0)}
+    sel=b.dataset.dir;panel();el.querySelector("[data-lib2=up]")?.focus({preventScroll:true});if(el.getBoundingClientRect().top<60)el.scrollIntoView({block:"start"})});
   el.addEventListener("input",e=>{if(e.target.id==="libQ")panel()});
 
   /* ---- the window: one template to look at, or files to name and link ---- */
   const pick=document.createElement("input");pick.type="file";pick.hidden=true;pick.id="libFile";document.body.append(pick);
-  const choose=swap=>{pick.multiple=!swap;pick.accept=".lbrn,.lbrn2,.svg,.dxf,.pdf,.ai";pick.dataset.swap=swap||"";pick.click()};
+  let preset=null;
+  const choose=(swap,skus)=>{preset=skus||null;pick.multiple=!swap;pick.accept=".lbrn,.lbrn2,.svg,.dxf,.pdf,.ai";pick.dataset.swap=swap||"";pick.click()};
   async function readFile(f){
     if(!KIND.test(f.name))throw new Error(`${f.name} isn't a LightBurn, SVG, DXF, PDF or AI file.`);
     if(f.size>12e6)throw new Error(`${f.name} is too large to keep (${mb(f.size)}).`);
@@ -91,22 +125,33 @@ const lwLib=(()=>{
   pick.addEventListener("change",async()=>{
     const F=[...pick.files],swap=pick.dataset.swap;pick.value="";if(!F.length)return;
     if(swap){const d=D&&D.list&&D.list[+swap-1];if(!d)return;try{const i=await readFile(F[0]);d.up=F[0];d.file=F[0].name;d.info=i;D.dirty=true;paint()}catch(e){toast(e.message)}return}
-    if(!STOCK&&!RS.busy)loadStock(false).then(()=>{if(D&&D.list){D.list.forEach((d,i)=>{if(!d.touched){d.skus=guess(d.file);d.auto=d.skus.length>0}skuPaint(i)})}});
-    const list=[],bad=[];
-    for(const f of F.slice(0,40)){try{const info=await readFile(f),skus=guess(f.name);list.push({id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,8),name:f.name.replace(KIND,"").replace(/_/g," ").trim().slice(0,60)||"Template",file:f.name,up:f,info,skus,dir:"",auto:skus.length>0,q:""})}catch(e){bad.push(e.message)}}
+    shop(()=>{if(D&&D.list){D.list.forEach((d,i)=>{if(!d.touched){d.skus=guess(d.file);d.auto=d.skus.length>0}skuPaint(i)})}});
+    const list=[],bad=[],given=preset;preset=null;
+    for(const f of F.slice(0,40)){try{const info=await readFile(f),skus=given?[...given]:guess(f.name);list.push({id:"l"+Date.now().toString(36)+Math.random().toString(36).slice(2,8),name:f.name.replace(KIND,"").replace(/_/g," ").trim().slice(0,60)||"Template",file:f.name,up:f,info,skus,dir:"",auto:!given&&skus.length>0,touched:!!given,q:""})}catch(e){bad.push(e.message)}}
     if(F.length>40)bad.push("Only the first 40 files were taken. Upload the rest after these.");
     D={list,bad,dirty:true,add:true};paint()});
-  const edit=t=>{D={list:[{id:t.id,name:t.name,file:t.file,info:{...t.info},skus:[...t.info.skus],dir:t.info.dir||"",q:"",size:t.size}],bad:[],from:D&&D.view?D:null};paint();if(!STOCK&&!RS.busy)loadStock(false).then(()=>{if(D&&D.list)D.list.forEach((_,i)=>skuPaint(i))})};
+  const edit=t=>{D={list:[{id:t.id,name:t.name,file:t.file,info:{...t.info},skus:[...t.info.skus],dir:t.info.dir||"",q:"",size:t.size}],bad:[],from:D&&D.view?D:null};paint();shop(()=>{if(D&&D.list)D.list.forEach((_,i)=>skuPaint(i))})};
 
   const chips=(d,i)=>`${d.skus.map((s,j)=>`<span class="skuc" title="${esc(nameOf(s))}">${esc(s)}<button data-lib="unsku" data-i="${i}" data-j="${j}" aria-label="Remove ${esc(s)}">×</button></span>`).join("")||`<span class="muted">None yet</span>`}`;
   const also=d=>{const m=new Map();d.skus.forEach(s=>forSku(s).filter(t=>t.id!==d.id).forEach(t=>m.set(t.id,[...(m.get(t.id)||[]),s])));return[...m].map(([id,s])=>`${esc(byId(id).name)} is also linked to ${s.length>3?s.length+" of these":esc(s.join(", "))}. Orders will show both.`).join("<br>")};
+  // Every product in one list: likely ones first, then those still missing a template
+  function menu(d){
+    const q=d.q.trim().toLowerCase(),A=products(),seen=new Set(A.flatMap(x=>x.V.map(v=>key(v.sku)))),old=new Map();
+    catalog().filter(x=>!seen.has(key(x.sku))).forEach(x=>{const k=x.p||x.sku;old.has(k)||old.set(k,{p:k,img:"",V:[],left:[],state:"old"});old.get(k).V.push(x)});
+    const all=[...A.filter(x=>x.V.length),...old.values()].sort((a,b)=>a.p.localeCompare(b.p));
+    if(q){const hit=all.filter(x=>q.split(/\s+/).every(w=>(x.p+" "+x.V.map(v=>v.sku+" "+v.t).join(" ")).toLowerCase().includes(w)));return hit.length?[["",hit]]:[]}
+    const words=(d.name+" "+d.file).toLowerCase().replace(KIND,"").split(/[^a-z0-9]+/).filter(w=>w.length>3&&!/^(leather|template|holder|wallet|case|belt|final|copy|badalassi|pueblo)$/.test(w)),likely=words.length?all.filter(x=>words.some(w=>x.p.toLowerCase().includes(w))):[],G=(n,f)=>[n,all.filter(x=>!likely.includes(x)&&f(x))];
+    return[["Likely, from the file name",likely],G("Missing a template",x=>x.state==="none"||x.state==="part"),G("Already have a template",x=>x.state==="done"),G("Not needing one",x=>x.state==="off"),G("From past orders",x=>x.state==="old")].filter(g=>g[1].length)}
   function results(d,i){
-    const G=find(d),has=new Set(d.skus.map(key)),q=d.q.trim(),typed=q&&/^[^\s"<>]{3,60}$/.test(q)&&!catalog().some(x=>key(x.sku)===key(q))&&!has.has(key(q));
-    return `${G.slice(0,12).map(([p,V])=>{const left=V.filter(v=>!has.has(key(v.sku)));return `<div class="skup"><div><b>${esc(p)}</b>${left.length>1?`<button class="lnk" data-lib="all" data-i="${i}" data-s="${esc(left.map(v=>v.sku).join("\n"))}">Add all ${left.length}</button>`:""}</div><div class="skuv">${V.map(v=>`<button data-lib="sku" data-i="${i}" data-s="${esc(v.sku)}" aria-pressed="${has.has(key(v.sku))}">${v.t?`${esc(v.t)} `:""}<small>${esc(v.sku)}</small></button>`).join("")}</div></div>`}).join("")}
-      ${G.length>12?`<p class="hint">${G.length-12} more. Type a bit more to narrow it down.</p>`:""}
-      ${typed?`<button class="btn ghost small" data-lib="sku" data-i="${i}" data-s="${esc(q)}">Link SKU “${esc(q)}”</button>`:q&&!G.length?`<p class="hint">Nothing matches that.${/\s/.test(q)?" A new SKU can't have spaces in it.":""}</p>`:""}`}
+    const G=menu(d),has=new Set(d.skus.map(key)),q=d.q.trim(),typed=q&&/^[^\s"<>]{3,60}$/.test(q)&&!catalog().some(x=>key(x.sku)===key(q))&&!has.has(key(q)),few=q&&G.length&&G[0][1].length<4;
+    const row=x=>{const c=x.V.filter(v=>has.has(key(v.sku))).length,many=x.V.length>1,open=many&&(few||d.exp===x.p);
+      return`<div class="skup"><button class="skub" data-lib="prod" data-i="${i}" data-s="${esc(x.V.map(v=>v.sku).join("\n"))}" aria-pressed="${c===x.V.length?"true":c?"mixed":"false"}"><i></i>${thumb(x)}<span>${esc(x.p)}<small>${many?(c&&c<x.V.length?`${c} of ${x.V.length} SKUs picked`:`${x.V.length} SKUs`):esc(x.V[0].sku)}${q&&x.state==="done"?" · has a template":q&&x.state==="none"?" · missing a template":""}</small></span></button>${many&&!few?`<button class="lnk" data-lib="exp" data-i="${i}" data-p="${esc(x.p)}" aria-expanded="${open}">${open?"Hide":"Choose"}</button>`:""}
+        ${open?`<div class="skuv">${x.V.map(v=>`<button data-lib="sku" data-i="${i}" data-s="${esc(v.sku)}" aria-pressed="${has.has(key(v.sku))}">${v.t?`${esc(v.t)} `:""}<small>${esc(v.sku)}</small></button>`).join("")}</div>`:""}</div>`};
+    return`${G.map(([n,L])=>`${n?`<h4>${n} <small>${L.length}</small></h4>`:""}${L.map(row).join("")}`).join("")||(q?"":`<p class="hint">${RS.busy?"Loading your products…":"Your product list couldn't be loaded. You can still type a SKU."}</p>`)}
+      ${typed&&(!G.length||/[-\d]/.test(q))?`<button class="btn ghost small" data-lib="sku" data-i="${i}" data-s="${esc(q)}">Link SKU “${esc(q)}”</button>`:q&&!G.length?`<p class="hint">Nothing matches that.${/\s/.test(q)?" A new SKU can't have spaces in it.":""}</p>`:""}`}
   const part=(i,k)=>document.querySelector(`#libModal [data-d="${i}"] .${k}`);
-  const hits=i=>{const p=part(i,"skur");if(p)p.innerHTML=results(D.list[i],i)};
+  const hits=i=>{const p=part(i,"skur"),d=D.list[i];if(!p)return;p.hidden=!d.menu;part(i,"skudd").setAttribute("aria-expanded",!!d.menu);if(!d.menu){p.innerHTML="";return}const y=p.scrollTop;p.innerHTML=results(d,i);p.scrollTop=y};
+  const drop=i=>{if(!D||!D.list)return false;let was=false;D.list.forEach((d,j)=>{if(j===i?!d.menu:d.menu){was=was||j!==i;d.menu=j===i;hits(j)}});return was};
   function skuPaint(i){const d=D.list[i],c=part(i,"skus");if(!c)return;c.innerHTML=chips(d,i);part(i,"skua").innerHTML=(d.auto?"Matched from the file name. Check it's right.":"")+(d.auto&&also(d)?"<br>":"")+also(d);hits(i);dirPaint(i)}
 
   function paint(){
@@ -128,7 +173,7 @@ const lwLib=(()=>{
       ${L.map((d,i)=>`<section class="libd" data-d="${i}"><div class="libside"><span class="libpic big">${draw(d)}</span><small>${esc(d.file)}<br>${d.info.ft?`${fmtFt(d.info.ft)} · ${plural(d.info.pcs,"piece")}`:LBF.test(d.file)?"No closed outlines found, so it can't fill in the leather":"Kept to download. Only LightBurn files can fill in the leather."}</small><button class="lnk" data-lib="${D.add?"drop":"swap"}" data-i="${i}">${D.add?"Leave this one out":"Replace the file"}</button></div>
         <div class="libmain"><label for="libN${i}">Name</label><input type="text" id="libN${i}" data-libname="${i}" maxlength="60" value="${esc(d.name)}">
           <label>SKUs it makes</label><div class="skus"></div><p class="hint skua"></p>
-          <input type="search" data-libq="${i}" aria-label="Find a product or SKU" placeholder="Find a product, or type a SKU" value="${esc(d.q)}"><div class="skur"></div>
+          <div class="skubox"><div class="skuin"><input type="search" data-libq="${i}" autocomplete="off" aria-label="Find a product or SKU" placeholder="Choose a product, or type to search" value="${esc(d.q)}"><button class="skudd" data-lib="menu" data-i="${i}" aria-label="Show all products" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button></div><div class="skur" hidden></div></div>
           <label for="libF${i}" style="margin-top:12px">Folder</label><select id="libF${i}" class="libdir" data-libdir="${i}" ${d.newDir?"hidden":""}>${dirOpts(d)}</select>${d.newDir?`<input type="text" data-libnew="${i}" maxlength="40" aria-label="New folder name" placeholder="Name the new folder" value="${esc(d.dir)}">`:""}</div></section>`).join("")}
       <div class="lb-foot">${D.err?`<p class="push-bad" style="flex:1;margin:0">${esc(D.err)}</p>`:""}<button class="btn ghost" data-lib="cancel">${L.length?"Cancel":"Close"}</button>${L.length?`<button class="btn" data-lib="save" ${D.busy?"disabled":""}>${D.busy?"Saving…":D.add&&many?`Save all ${L.length}`:"Save"}</button>`:""}</div></div>`}
   // Closing by accident shouldn't lose a batch of linking
@@ -143,18 +188,23 @@ const lwLib=(()=>{
     D=mine.from||null;paint();toast(done>1?`${done} templates saved`:"Template saved")}
   document.addEventListener("click",async e=>{const b=e.target.closest("[data-lib]");if(!b||!D||D.busy)return;const a=b.dataset.lib,i=+b.dataset.i,d=D.list&&D.list[i];
     if(a==="close")close();else if(a==="cancel")close(true);else if(a==="save")save();
-    else if(a==="sku"||a==="all"){b.dataset.s.split("\n").forEach(s=>{const j=d.skus.findIndex(x=>key(x)===key(s));if(j<0)d.skus.push(s);else if(a==="sku")d.skus.splice(j,1)});if(d.skus.length>200)d.skus.length=200;d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
+    else if(a==="menu")drop(d.menu?-1:i);else if(a==="exp"){d.exp=d.exp===b.dataset.p?"":b.dataset.p;hits(i)}
+    else if(a==="prod"){const S=b.dataset.s.split("\n"),K=S.map(key);if(b.getAttribute("aria-pressed")==="true")d.skus=d.skus.filter(x=>!K.includes(key(x)));else S.forEach(s=>{if(d.skus.length<200&&!d.skus.some(x=>key(x)===key(s)))d.skus.push(s)});d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
+    else if(a==="sku"){b.dataset.s.split("\n").forEach(s=>{const j=d.skus.findIndex(x=>key(x)===key(s));if(j<0)d.skus.push(s);else if(a==="sku")d.skus.splice(j,1)});if(d.skus.length>200)d.skus.length=200;d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
     else if(a==="unsku"){d.skus.splice(+b.dataset.j,1);d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
     else if(a==="drop"){D.list.splice(i,1);D.list.length?paint():close(true)}
     else if(a==="swap")choose(i+1);else if(a==="edit")edit(byId(D.view));
     else if(a==="ask"||a==="keep"){D.kill=a==="ask";paint()}
     else if(a==="kill"){const id=D.view;b.disabled=true;try{await lwLibrary.remove(id);D=null;paint();await load(true);toast("Template deleted")}catch{b.disabled=false;toast("Couldn't delete it. Try again.")}}
     else if(a==="get"){const t=byId(D.view);b.disabled=true;try{const f=await lwLibrary.file(t.id);await(await claude.use("downloads")).save({filename:t.file,data:new Blob([f],{type:"application/octet-stream"})})}catch(x){if(x.code!=="declined")toast(x.message||"Couldn't download it. Try again.")}b.disabled=false}});
-  document.addEventListener("input",e=>{const x=e.target.dataset;if(!D||!D.list||!x)return;if(x.libname!=null){D.list[+x.libname].name=e.target.value;D.dirty=true;dirPaint(+x.libname)}if(x.libnew!=null){D.list[+x.libnew].dir=e.target.value.replace(/["<>]/g,"");D.dirty=true}if(x.libq!=null){D.list[+x.libq].q=e.target.value;hits(+x.libq)}});
+  document.addEventListener("input",e=>{const x=e.target.dataset;if(!D||!D.list||!x)return;if(x.libname!=null){D.list[+x.libname].name=e.target.value;D.dirty=true;dirPaint(+x.libname)}if(x.libnew!=null){D.list[+x.libnew].dir=e.target.value.replace(/["<>]/g,"");D.dirty=true}if(x.libq!=null){const d=D.list[+x.libq];d.q=e.target.value;if(d.menu)hits(+x.libq);else drop(+x.libq);part(+x.libq,"skur").scrollTop=0}});
+  // The list opens when you go to the box, and closes when you tap anywhere else
+  document.addEventListener("focusin",e=>{const i=e.target.dataset&&e.target.dataset.libq;if(D&&D.list&&i!=null)drop(+i)});
+  document.addEventListener("pointerdown",e=>{if(D&&D.list&&!e.target.closest(".skubox"))drop(-1)});
   document.addEventListener("change",e=>{const i=e.target.dataset&&e.target.dataset.libdir;if(!D||!D.list||i==null)return;const d=D.list[+i],v=e.target.value;D.dirty=true;
     if(v==="+"){d.newDir=true;d.dir="";paint();document.querySelector(`[data-libnew="${i}"]`)?.focus()}else d.dir=v===autoDir(d.skus,d.name)?"":v});
-  document.addEventListener("keydown",e=>{if(!D)return;if(e.key==="Escape")close();
-    else if(e.key==="Enter"&&e.target.dataset.libq!=null){const i=+e.target.dataset.libq,B=[...part(i,"skur").querySelectorAll('[data-lib=sku][aria-pressed=false],.btn[data-lib=sku]')];if(B.length===1)B[0].click()}});
+  document.addEventListener("keydown",e=>{if(!D)return;if(e.key==="Escape"){if(drop(-1))e.preventDefault();else close()}
+    else if(e.key==="Enter"&&e.target.dataset.libq!=null){const i=+e.target.dataset.libq,R=part(i,"skur"),P=[...R.querySelectorAll("[data-lib=prod]")],B=P.length?P:[...R.querySelectorAll(".btn[data-lib=sku]")];if(B.length===1&&B[0].getAttribute("aria-pressed")!=="true")B[0].click()}});
 
   /* ---- on orders ---- */
   // Each template an order needs, how many of it, and for which SKUs
@@ -172,5 +222,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close,up};
+  return{el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();
