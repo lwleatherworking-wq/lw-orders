@@ -428,7 +428,7 @@ function renderOrder(){
     <div class="statusbox">
       <select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>
       ${open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
-      ${o.shopify&&view.tab==="info"?"":shopHeadBtn(o)}
+      ${o.shopify?"":shopHeadBtn(o)}
     </div>
   </div>
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</div>
@@ -525,6 +525,8 @@ const lthLabel=x=>`${x.name||"Unnamed leather"} · ${gbp(n(x.rate))}/sq ft`;
 const lthOpts=(sel,blank)=>`<option value="">${blank}</option>`+LTH().map(x=>`<option value="${esc(x.id)}" ${x.id===sel?"selected":""}>${esc(lthLabel(x))}</option>`).join("");
 const sqft=(r)=>n(r[1])*n(r[2])*n(r[3])/SQCM;
 const fmtFt=v=>(isFinite(v)?v:0).toFixed(2)+" sq ft";
+const makeTxt=q=>`item${q===1?"":"s"}. The costs are for one${q>1?"; the job total is worked out for you":""}.`;
+const cfold=(o,k,title,id,def,body)=>`<details class="card fold amt" data-fold="${k}" ${foldOpen(o,k,def)?"open":""}><summary><h2>${title}</h2><span class="dig" id="${id}"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div>${body}</div></details>`;
 function renderCosting(o){
   const T=tgt(o),c=T.costing;ensureLeather(c);
   const q=Math.max(1,Math.round(n(T.qty)));
@@ -545,41 +547,34 @@ function renderCosting(o){
     <input type="number" step="5" min="0" aria-label="Minutes" data-row="lab" data-i="${i}" data-j="1" value="${esc(r[1])}">
     <button class="x" data-act="delRow" data-list="lab" data-i="${i}" aria-label="Remove stage">×</button></div>`;
   const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
-  return `${pick}<div class="two"><div class="stack">
-  <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">item${q===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.</span></div>
-  <section class="card stitch"><h2>Leather <span class="tot" id="tLeather"></span></h2><p class="hint">Pick a leather from your list (or type a price), then the pieces for one item in cm, or bring them in from a LightBurn file or the Templates tab.${hasLib?" Pieces can use a different leather, e.g. a lining.":""}</p>${T===o?lwLib.banner(o,c):""}
-    <div class="fields" style="margin-bottom:14px">
-      <div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div>
-      ${cf("leatherRate","Leather £ per sq ft",".01")}
-      ${cf("waste","Offcut waste %","1")}
-      ${cf("hideSize","Hide / side size sq ft",".1")}
-      <div><label for="c-hidePrice">Hide / side price £</label><div style="display:flex;gap:6px"><input type="number" id="c-hidePrice" data-c="hidePrice" step=".01" min="0" value="${esc(c.hidePrice)}"><button class="btn ghost small" data-act="rateFromHide" title="Set £ per sq ft from the hide price and size">Use</button></div></div>
-    </div>
+  return `${pick}<div class="two costing"><div class="stack">
+  <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">${makeTxt(q)}</span></div>
+  ${cfold(o,"c-lth","Leather","tLeather",true,`${T===o?lwLib.banner(o,c):""}<div class="fields" style="margin-bottom:12px"><div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div></div>
     <div class="row leather-line line-head lh${hasLib?" lib":""}" aria-hidden="true"><span>Piece</span>${hasLib?"<span>Leather</span>":""}<span>L cm</span><span>W cm</span><span>No.</span><span>£ / sq ft</span><span>Area</span><span></span></div>
     <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button><button class="add" data-act="tplPick" title="Use a design from the Templates tab">Use a template</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from ${c.lbTpl?"template":"LightBurn file"}: ${esc(c.lbFile)}</p>`:""}
-    <div class="need" id="tNeed" aria-live="polite"></div></section>
-  <section class="card stitch"><h2>Materials &amp; hardware <span class="tot" id="tMat"></span></h2>
-    <div class="row mat-line line-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>£ each</span><span></span></div>
+    <div class="need" id="tNeed" aria-live="polite"></div>
+    <details class="more" data-fold="c-rate" ${foldOpen(o,"c-rate",false)?"open":""}><summary>Leather price, waste and hide size</summary><div class="fields">${cf("leatherRate","Leather £ per sq ft",".01")}
+      ${cf("waste","Offcut waste %","1")}
+      ${cf("hideSize","Hide / side size sq ft",".1")}
+      <div><label for="c-hidePrice">Hide / side price £</label><div style="display:flex;gap:6px"><input type="number" id="c-hidePrice" data-c="hidePrice" step=".01" min="0" value="${esc(c.hidePrice)}"><button class="btn ghost small" data-act="rateFromHide" title="Set £ per sq ft from the hide price and size">Use</button></div></div></div></details>`)}
+  ${cfold(o,"c-mat","Materials &amp; hardware","tMat",false,`<div class="row mat-line line-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>£ each</span><span></span></div>
     <div class="lines">${c.mat.map(M).join("")}</div><button class="add" data-act="addRow" data-list="mat">+ Add item</button>
-    <p class="hint" id="tMatJob" style="margin:10px 0 0"></p></section>
-  <section class="card stitch"><h2>Labour <span class="tot" id="tLab"></span></h2>
-    <div class="fields" style="margin-bottom:12px">${cf("rate","Hourly rate £",".5")}<div><label>Time per item</label><div class="calc" id="tTime"></div></div></div>
+    <p class="hint" id="tMatJob" style="margin:10px 0 0"></p>`)}
+  ${cfold(o,"c-lab","Labour","tLab",false,`<div class="fields" style="margin-bottom:12px">${cf("rate","Hourly rate £",".5")}<div><label>Time per item</label><div class="calc" id="tTime"></div></div></div>
     <div class="row lab-line line-head" aria-hidden="true"><span>Stage</span><span>Minutes</span><span></span></div>
     <div class="lines">${c.lab.map(B).join("")}</div><button class="add" data-act="addRow" data-list="lab">+ Add stage</button>
-    <p class="hint" id="tLabJob" style="margin:10px 0 0"></p></section>
-  <section class="card stitch"><h2>Overheads <span class="tot" id="tOver"></span></h2>
-    <div class="fields">${cf("overHr","£ per bench hour",".1")}${cf("overFlat","£ flat per item",".1")}${cf("postage","Postage charged £")}</div></section>
+    <p class="hint" id="tLabJob" style="margin:10px 0 0"></p>`)}
+  ${cfold(o,"c-over","Overheads and postage","tOver",false,`<div class="fields">${cf("overHr","£ per bench hour",".1")}${cf("overFlat","£ flat per item",".1")}${cf("postage","Postage charged £")}</div>`)}
   </div>
-  <aside class="ticket" aria-live="polite"><h2>Price ticket</h2>
-    <div class="fields">
+  <aside class="ticket" aria-live="polite"><div><h2>Price ticket</h2><div class="price" id="tPrice"></div><div class="pnote" id="tNote"></div></div>
+    <div class="bar" id="tBar" role="img" aria-label="Where the price goes"></div>
+    <details class="more" data-fold="c-bd" ${foldOpen(o,"c-bd",innerWidth>900)?"open":""}><summary>Where it goes <span id="tProf"></span></summary><div class="legend" id="tLegend"></div><div class="bd" id="tBd"></div></details>
+    <details class="more" data-fold="c-set" ${foldOpen(o,"c-set",false)?"open":""}><summary>Margin, fees and rounding</summary><div class="fields">
       <div><label for="c-channel">Selling through</label><select id="c-channel" data-c="channel">${Object.entries(CHANNELS).map(([k,v])=>`<option value="${k}" ${c.channel===k?"selected":""}>${v.label}</option>`).join("")}</select></div>
       ${cf("margin","Margin %","1")}${cf("feePct","Fees %")}${cf("feeFix","Fee £ per sale")}
       <div><label for="c-rounding">Round price</label><select id="c-rounding" data-c="rounding">${roundOpts(c.rounding)}</select></div>
       <div><label for="c-vat">VAT</label><select id="c-vat" data-c="vat"><option value="0" ${c.vat=="0"?"selected":""}>Not registered</option><option value="20" ${c.vat=="20"?"selected":""}>Add 20%</option></select></div>
-    </div>
-    <div><div class="price" id="tPrice"></div><div class="pnote" id="tNote"></div></div>
-    <div class="bar" id="tBar" role="img" aria-label="Where the price goes"></div><div class="legend" id="tLegend"></div>
-    <div class="bd" id="tBd"></div>
+    </div></details>
     <button class="btn" data-act="useSuggested" id="useSug">Set as agreed price</button>
   </aside></div>`;
 }
@@ -602,7 +597,7 @@ function updateTicket(){
     :`<p class="hint">Add the pieces for one item to see how much leather the job needs.</p>`;
   const mj=$("tMatJob");if(mj)mj.textContent=q>1?`For ${q} items: ${gbp(r.mat*q)}`:"";
   const lj=$("tLabJob");if(lj){const tm=r.mins*q;lj.textContent=q>1?`For ${q} items: ${Math.floor(tm/60)}h ${String(Math.round(tm%60)).padStart(2,"0")}m · ${gbp(r.labour*q)}`:""}
-  if(!isFinite(s.suggested)){$("tPrice").textContent="—";$("tNote").textContent="Margin plus fees must be under 100%. Lower the margin.";$("tBd").innerHTML="";$("tBar").innerHTML="";$("tLegend").innerHTML="";return}
+  if(!isFinite(s.suggested)){$("tPrice").textContent="—";$("tNote").textContent="Margin plus fees must be under 100%. Lower the margin.";$("tProf").textContent="";$("tBd").innerHTML="";$("tBar").innerHTML="";$("tLegend").innerHTML="";return}
   $("tPrice").textContent=gbp0(s.suggested);
   $("tNote").textContent="suggested, per item"+(n(c.vat)?" inc. VAT":"")+(r.hasAgreed?` · agreed price is ${gbp0(r.price)}`:"")+(q>1?` · ${gbp0(s.suggested*q)} for ${q}`:"");
   const parts=[["Leather",r.leather,"#b06a2c"],["Materials",r.mat,"#c9a27a"],["Your time",r.labour,"#4f7a60"],["Overheads",r.over,"#8a8077"],["Fees",r.fees,"#c25a2c"],["Profit",Math.max(r.profit,0),"#6fbf86"]];
@@ -610,6 +605,7 @@ function updateTicket(){
   $("tBar").innerHTML=parts.map(p=>`<i style="width:${p[1]/tot*100}%;background:${p[2]}"></i>`).join("");
   $("tLegend").innerHTML=parts.map(p=>`<span><b style="background:${p[2]}"></b>${p[0]}</span>`).join("");
   const ok=r.marginReal>=r.target-.005;
+  $("tProf").textContent=`${gbp(r.profit)} profit`;
   $("tBd").innerHTML=`<div><span>Leather (inc. ${n(c.waste)}% waste)</span><span>${gbp(r.leather)}</span></div>
     <div><span>Materials &amp; hardware</span><span>${gbp(r.mat)}</span></div>
     <div><span>Labour · ${r.hrs.toFixed(2)}h</span><span>${gbp(r.labour)}</span></div>
@@ -1455,7 +1451,7 @@ function runBlock(o,k){
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
   if(k==="photos")return `<section class="jb wide" data-phsec="${esc(o.id)}" ${phList(o.id).length?"":"hidden"}>${h()}<div class="phs" data-photos="${esc(o.id)}">${phTiles(o.id,false)}</div></section>`;
   const L=runLines(o,k);
-  if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:`<section class="jb wide">${h()}<p class="muted">${o.shopify&&o.shopify.src==="etsy"?`Nothing came through from Etsy. If this one is personalised, check it on Etsy. ${etsyBtn(o)}`:"No notes on this order."}</p></section>`;
+  if(k==="notes")return L.length?`<section class="jb wide cnote">${h()}<p>${esc(L.join("\n"))}</p></section>`:o.shopify&&o.shopify.src==="etsy"?`<section class="jb wide">${h()}<p class="muted">Nothing came through from Etsy. If this one is personalised, check it on Etsy. ${etsyBtn(o)}</p></section>`:"";
   if(!L.length)return "";
   return `<section class="jb">${h(k==="ship"?`<button class="btn ghost small" data-act="runCopy" data-id="${esc(o.id)}">Copy</button>`:"")}<p>${esc(L.join("\n"))}</p></section>`;
 }
@@ -1465,16 +1461,19 @@ function renderRunning(){
   const set=view.runSet?`<div class="runset"><section><h2>Details on each job</h2><p class="hint" style="margin:0 0 8px">Tick what you want to see. Use the arrows to change the order it appears in.</p>
     ${c.fields.map(([k,on],i)=>`<div class="rf"><label class="check"><input type="checkbox" data-runf="${k}" ${on?"checked":""}> ${RUN_LABEL[k]}</label><button data-act="runField" data-i="${i}" data-d="-1" aria-label="Move ${RUN_LABEL[k]} up" ${i?"":"disabled"}>↑</button><button data-act="runField" data-i="${i}" data-d="1" aria-label="Move ${RUN_LABEL[k]} down" ${i<c.fields.length-1?"":"disabled"}>↓</button></div>`).join("")}</section>
     <section class="runst"><h2>Orders to include</h2><p class="hint" style="margin:0 0 8px">By status.</p>${ACTIVE.map(([k,l])=>`<label class="check"><input type="checkbox" data-runst="${k}" ${c.st.includes(k)?"checked":""}> ${l} (${db.orders.filter(o=>o.status===k).length})</label>`).join("")}</section></div>`:"";
-  return `<div class="pagehead"><h1>Workshop</h1><div class="runacts"><button class="btn ghost" data-act="runSet" aria-expanded="${!!view.runSet}">${view.runSet?"Done":"Customise"}</button>${list.length?`<button class="btn" data-act="runPdf">Save as PDF</button>`:""}</div></div>${set}
-  ${list.length?`<div class="run"><section class="runq" aria-label="Queue"><h2>Queue ${manual?`<button class="btn ghost small" data-act="runReset">Sort by due date</button>`:""}</h2>
-    <p class="hint" style="margin:0 0 10px">${manual?"In your own order. New orders join at the bottom.":"Soonest due first. Drag to set your own order."}</p>
-    <ol id="runOl">${list.map((o,i)=>{const d=dueInfo(o);return `<li class="rq ${d.cls}" data-id="${esc(o.id)}"><button class="grip" data-grip aria-hidden="true" tabindex="-1">⠿</button>
-      <button class="rqgo" data-act="runGo" data-id="${esc(o.id)}"><b>${i+1}. ${esc(short(o))}</b><small>${esc(o.num)} · ${esc(o.customer.name.trim())||"No customer yet"}</small><br><small class="${d.cls}">${d.txt}</small></button>
-      <button data-act="runMove" data-id="${esc(o.id)}" data-d="-1" aria-label="Move ${esc(o.num)} up" ${i?"":"disabled"}>↑</button><button data-act="runMove" data-id="${esc(o.id)}" data-d="1" aria-label="Move ${esc(o.num)} down" ${i<list.length-1?"":"disabled"}>↓</button></li>`}).join("")}</ol></section>
-  <div class="runsheets">${list.map((o,i)=>{const d=dueInfo(o);return `<article class="js ${d.cls}" id="js-${esc(o.id)}"><div class="jshead"><span class="jspos">${i+1}</span>
-      <div class="who"><h2>${esc(o.customer.name.trim())||"No customer yet"}</h2><div class="meta">${esc(o.num)} · ordered ${fmtShort(o.created)}${o.due?` · due ${fmtShort(o.due)}`:""} · <span class="${d.cls}">${d.txt}</span></div></div>
+  const at=Math.max(0,list.findIndex(o=>o.id===view.job)),picked=list.some(o=>o.id===view.job),one=list[at],d1=one&&dueInfo(one),sort=!!view.runSort;
+  const prog=o=>{const s=runStages(o),k=o.ticks||{},x=s.filter(y=>k["s:"+y.name]).length;return x?` · ${x} of ${s.length} stages done`:""};
+  return `<div class="pagehead"><h1>Workshop</h1><div class="runacts"><button class="btn ghost small" data-act="runSet" aria-expanded="${!!view.runSet}">${view.runSet?"Done":"Customise"}</button>${list.length?`<button class="btn ghost small" data-act="runPdf">Save as PDF</button>`:""}</div></div>${set}
+  ${list.length?`<div class="run${picked?" picked":""}${sort?" sorting":""}"><section class="runq" aria-label="Queue"><h2>${list.length} to make <span>${manual&&sort?`<button class="btn ghost small" data-act="runReset">Sort by due date</button>`:""}<button class="btn ghost small" data-act="runSort" aria-pressed="${sort}">${sort?"Done":"Change order"}</button></span></h2>
+    ${sort?`<p class="hint" style="margin:0 0 10px">Drag, or use the arrows. ${manual?"New orders join at the bottom.":"It's soonest due first until you change it."}</p>`:""}
+    <ol id="runOl">${list.map((o,i)=>{const d=dueInfo(o);return `<li class="rq ${d.cls}" data-id="${esc(o.id)}">${sort?`<button class="grip" data-grip aria-hidden="true" tabindex="-1">⠿</button>`:`<span class="opic" data-thumb="${esc(o.id)}">${rowPic(o)}</span>`}
+      <button class="rqgo" data-act="runGo" data-id="${esc(o.id)}" ${i===at?'aria-current="true"':""}><b>${esc(short(o))}</b><small>${esc(o.customer.name.trim())||"No customer yet"} · ${esc(o.num)}</small><small class="${d.cls}">${d.txt}${prog(o)}</small></button>
+      ${sort?`<button data-act="runMove" data-id="${esc(o.id)}" data-d="-1" aria-label="Move ${esc(o.num)} up" ${i?"":"disabled"}>↑</button><button data-act="runMove" data-id="${esc(o.id)}" data-d="1" aria-label="Move ${esc(o.num)} down" ${i<list.length-1?"":"disabled"}>↓</button>`:""}</li>`}).join("")}</ol></section>
+  <div class="runsheets"><div class="jobnav"><button class="back" data-act="runBack">← All jobs</button><span>${at+1} of ${list.length}</span><button class="btn ghost small" data-act="runGo" data-id="${esc((list[at-1]||one).id)}" ${at?"":"disabled"}>Previous</button><button class="btn ghost small" data-act="runGo" data-id="${esc((list[at+1]||one).id)}" ${at<list.length-1?"":"disabled"}>Next</button></div>
+    ${[one].map(o=>`<article class="js ${d1.cls}" id="js-${esc(o.id)}"><div class="jshead">
+      <div class="who"><h2>${esc(o.customer.name.trim())||"No customer yet"}</h2><div class="meta">${esc(o.num)} · <span class="${d1.cls}">${d1.txt}</span>${o.due?`, ${fmtShort(o.due)}`:""}</div></div>
       <div class="statusbox"><select data-runstatus="${esc(o.id)}" aria-label="Status of ${esc(o.num)}">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button class="btn ghost" data-act="open" data-id="${esc(o.id)}" data-from="running">Open order</button></div></div>
-    <div class="jsgrid">${c.fields.filter(x=>x[1]).map(x=>runBlock(o,x[0])).join("")}</div></article>`}).join("")}</div></div>`
+    <div class="jsgrid">${c.fields.filter(x=>x[1]).map(x=>runBlock(o,x[0])).join("")}</div></article>`).join("")}</div></div>`
   :`<div class="empty"><b>Nothing in the running order</b>Orders appear here when they come in. Press Customise to choose which statuses to include.</div>`}`;
 }
 function runSetOrder(ids){
@@ -1820,7 +1819,7 @@ main.addEventListener("input",e=>{
   if(view.page==="running"||view.page==="restock")return;
   if(!o)return;
   if(el.dataset.cq){const T=tgt(o);T.qty=Math.max(1,Math.round(n(el.value))||1);
-    const h=el.parentElement.querySelector(".hint");if(h)h.textContent=`item${T.qty===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.`;
+    const h=el.parentElement.querySelector(".hint");if(h)h.textContent=makeTxt(Math.max(1,Math.round(n(o.qty))));
     if(o.example)o.example=false;save();updateTicket();return}
   if(el.dataset.f){const p=el.dataset.f;
     const v=el.type==="checkbox"?el.checked:(p==="qty"?Math.max(1,Math.round(n(el.value))||1):(p==="deposit"?n(el.value):el.value));
@@ -1829,7 +1828,7 @@ main.addEventListener("input",e=>{
     if(p==="item")document.getElementById("oTitle").textContent=el.value||"New order";
     if(p==="customer.name")document.getElementById("oCust").textContent=el.value||"No customer yet";
     const ml=document.getElementById("moneyList");if(ml)ml.innerHTML=moneyList(o);
-    if(p==="qty"){const qi=document.getElementById("f-qty");if(qi&&qi!==el)qi.value=o.qty;if(view.tab==="costing"){const h=el.parentElement.querySelector(".hint");if(h)h.textContent=`item${o.qty===1?"":"s"}. Costs below are for one item; totals for the whole job are worked out for you.`;updateTicket()}}
+    if(p==="qty"){const qi=document.getElementById("f-qty");if(qi&&qi!==el)qi.value=o.qty;if(view.tab==="costing"){const h=el.parentElement.querySelector(".hint");if(h)h.textContent=makeTxt(Math.max(1,Math.round(n(o.qty))));updateTicket()}}
     if(o.example){o.example=false}
     save();return}
   if(el.dataset.c){const k=el.dataset.c,c=tgt(o).costing;
@@ -1881,6 +1880,7 @@ main.addEventListener("keydown",e=>{
 document.addEventListener("click",e=>{const b=e.target.closest("[data-act]");if(b)act(b.dataset.act,b)});
 
 function runRefresh(sel){const y=window.scrollY;render();window.scrollTo(0,y);main.querySelector(sel)?.focus({preventScroll:true})}
+function runBack(){const id=view.job;view.job=null;render();[...document.querySelectorAll("#runOl .rq")].find(x=>x.dataset.id===id)?.scrollIntoView({block:"center"})}
 // The phone's Back button: close what's open, then go back to Active orders. False means there's nowhere further back
 window.lwBack=()=>{
   if(!db||PUSH.busy)return !!db;
@@ -1892,6 +1892,7 @@ window.lwBack=()=>{
   if(pushOpen){pushOpen=null;pushModalRender();return true}
   const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
   if(view.page==="templates"&&(lwTemplates.back()||lwLib.up()))return true;
+  if(view.page==="running"&&view.job&&innerWidth<=900){runBack();return true}
   if(view.page!=="active"){go({page:"active"});return true}
   return false};
 function setStatus(o,v){
@@ -1907,7 +1908,7 @@ let armedDelete=null;
 function act(a,b){
   const o=cur();
   switch(a){
-    case "nav":if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
+    case "nav":if(b.closest("#nav,#tabbar"))view.job=null;if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
     case "missOk":view.missing=null;render();break;
     case "ccSend":view.ccAsk=true;rsDraw();document.getElementById("ccAsk")?.scrollIntoView({block:"center"});break;
     case "ccGo":ccSend();break;
@@ -1931,7 +1932,9 @@ function act(a,b){
     case "runField":{const f=runCfg().fields,i=+b.dataset.i,j=i+ +b.dataset.d;if(j<0||j>=f.length)break;f.splice(j,0,f.splice(i,1)[0]);runSave({fields:f});runRefresh(`[data-act="runField"][data-i="${j}"][data-d="${b.dataset.d}"]`);break}
     case "runMove":runMove(b.dataset.id,+b.dataset.d);break;
     case "runReset":runSave({order:[]});render();toast("Sorted by due date");break;
-    case "runGo":document.getElementById("js-"+b.dataset.id)?.scrollIntoView({behavior:matchMedia("(prefers-reduced-motion:reduce)").matches?"auto":"smooth",block:"start"});break;
+    case "runGo":view.job=b.dataset.id;render();if(innerWidth<=900)window.scrollTo(0,0);else{const s=main.querySelector(".runsheets");if(s&&s.getBoundingClientRect().top<0)window.scrollTo(0,0)}break;
+    case "runBack":runBack();break;
+    case "runSort":view.runSort=!view.runSort;view.job=null;render();break;
     case "runTick":{const x=db.orders.find(x=>x.id===b.dataset.id);if(!x)break;const k=b.dataset.k,t=x.ticks=x.ticks||{};if(t[k])delete t[k];else t[k]=true;b.setAttribute("aria-pressed",!!t[k]);save();break}
     case "runCopy":{const x=db.orders.find(x=>x.id===b.dataset.id);if(!x)break;const s=runLines(x,"ship").join("\n");
       try{navigator.clipboard.writeText(s).then(()=>toast("Address copied"),()=>toast("Couldn't copy. Select the address instead."))}catch(_){toast("Couldn't copy. Select the address instead.")}break}
@@ -2481,8 +2484,8 @@ async function freshGo(asked){
     clearTimeout(P.timer);await flush();   // everything saved first
     for(let i=0;i<40&&(P.busy||P.again);i++)await new Promise(r=>setTimeout(r,250));
     if(P.busy||P.again||P.err||(!asked&&freshBusy())){if(asked)toast("Your last change hasn't saved yet. Try again in a moment.");return}
-    const{page,id,tab,from,ci,filter}=view;
-    sessionStorage.setItem("lwOrders.fresh",JSON.stringify({to:FR.next,at:Date.now(),y:window.scrollY,view:{page,id,tab,from,ci,filter}}));location.reload();
+    const{page,id,tab,from,ci,filter,job}=view;
+    sessionStorage.setItem("lwOrders.fresh",JSON.stringify({to:FR.next,at:Date.now(),y:window.scrollY,view:{page,id,tab,from,ci,filter,job}}));location.reload();
     await new Promise(r=>setTimeout(r,8000))}
   catch(e){console.error(e)}finally{FR.going=false}}
 // After refreshing: back to the page you were on

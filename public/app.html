@@ -416,6 +416,15 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
   #main .ohead{gap:8px;margin-bottom:8px}#main .ohead h1{font-size:1.2rem;font-family:var(--f-body);font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}#main .tabs{margin-bottom:12px}.back{margin-bottom:4px}
   .fold>summary{padding:12px 14px}.fold>div{padding:0 14px 14px}.card.make{padding:14px}.made .pic{width:72px;height:72px}
 }
+.fold.amt[open]>summary .dig{visibility:visible}.fold.amt>summary .dig{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums;font-size:.95rem}
+.more{border-top:1px solid var(--line);margin-top:14px}.more>summary{cursor:pointer;padding:11px 0;font-size:.9rem;font-weight:500;display:flex;gap:8px;align-items:center;list-style:none}.more>summary::-webkit-details-marker{display:none}.more>summary::before{content:"";width:7px;height:7px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg);margin-right:2px;transition:transform .15s}.more[open]>summary::before{transform:rotate(45deg)}
+.ticket .more{border-color:rgba(255,255,255,.2);margin:0}.ticket .more+.more{margin-top:-14px}.ticket .more>summary span{margin-left:auto;font-weight:600;font-variant-numeric:tabular-nums}.ticket .more .legend{margin-bottom:12px}.ticket .more[open]{padding-bottom:12px}.ticket{border-radius:8px}.ticket h2{margin-bottom:8px}.ticket .bar{margin:0}
+.multiplier{border:0;background:none;padding:0;margin-bottom:4px}.multiplier input{width:74px}
+.runacts{display:flex;gap:8px}.runq{border-radius:8px;padding:12px}.runq h2{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px}.runq h2 span{display:flex;gap:6px}
+.run .rq{grid-template-columns:44px minmax(0,1fr);gap:0 10px;border-radius:6px;padding:4px 8px}.run.sorting .rq{grid-template-columns:40px minmax(0,1fr) 40px 40px;gap:0;padding:0}.run .rq .opic{grid-column:1;grid-row:1;justify-self:start;width:44px;height:44px;border-radius:5px;background:color-mix(in srgb,var(--ink) 5%,transparent);align-self:center;overflow:hidden}.rq .opic img{width:44px;height:44px;border:0}.rqgo small{display:block}.rq .rqgo{min-width:0}.run:not(.sorting) .rqgo{grid-column:2;grid-row:1}
+.js{border-radius:8px;border-top-width:3px}.jobnav{display:none;align-items:center;gap:8px}.jobnav .back{margin:0}.jobnav span{margin-left:auto;color:var(--muted);font-size:.84rem}.jb{border-radius:6px}
+@media (min-width:901px){.run:not(.sorting) .rq:has([aria-current]){border-color:var(--ink);box-shadow:0 0 0 1px var(--ink)}}
+@media (max-width:900px){.costing .ticket{order:-1;padding:16px;gap:10px}.costing .price{font-size:2.2rem}.run:not(.picked) .runsheets{display:none}.run.picked .runq{display:none}.jobnav{display:flex}.runsheets{gap:10px}.runq{padding:0;background:none}.rq .rqgo{padding:9px 4px}}
 /* your own templates */
 .lib{font-family:var(--f-body);color:var(--ink)}.libtop{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px}.libtop input{flex:1;min-width:180px}
 .libgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px}
