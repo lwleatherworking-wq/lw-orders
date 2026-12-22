@@ -58,7 +58,7 @@ const lwLib=(()=>{
   const dirOf=t=>t.info.dir||autoDir(t.info.skus,t.name);
   const dirNames=extra=>[...new Set([...DIRS.map(d=>d[0]),...live().map(dirOf).filter(x=>x!=="Other").sort(),...(extra||[]),"Other"])];
   const byDir=L=>{const m=new Map();L.forEach(t=>{const d=dirOf(t);m.has(d)?m.get(d).push(t):m.set(d,[t])});return dirNames().filter(d=>m.has(d)).map(d=>[d,m.get(d)])};
-  const opened=new Set();
+  let sel="";   // the folder that's open
   const dirOpts=d=>{const now=d.dir||autoDir(d.skus,d.name);return dirNames(D.list.map(x=>x.dir).filter(Boolean)).map(x=>`<option value="${esc(x)}" ${x===now?"selected":""}>${esc(x)}</option>`).join("")+`<option value="+">New folder…</option>`};
   const dirPaint=i=>{const p=part(i,"libdir"),d=D.list[i];if(p&&!d.newDir)p.innerHTML=dirOpts(d)};
 
@@ -67,13 +67,16 @@ const lwLib=(()=>{
   function panel(){
     const L=live(),gone=(rows||[]).filter(t=>t.gone),q=(el.querySelector("#libQ")?.value||"").trim().toLowerCase(),focus=document.activeElement?.id==="libQ";
     const S=L.filter(t=>!q||[t.name,t.file,dirOf(t),...t.info.skus].join(" ").toLowerCase().includes(q));
-    const li=t=>`<li><button class="libgo" data-act="libOpen" data-id="${t.id}"><span class="libpic">${draw(t)}</span><span class="libt"><b>${esc(t.name)}</b><small>${t.info.skus.length?esc(t.info.skus.slice(0,4).join(", "))+(t.info.skus.length>4?` and ${t.info.skus.length-4} more`:""):`<span class="owe">No SKU yet, so orders can't find it</span>`}</small><small>${esc(about(t))}</small></span></button></li>`;
+    const dirs=byDir(L),here=sel&&dirs.find(x=>x[0]===sel);if(!here&&rows)sel="";
+    const cover=T=>{const x=T.find(y=>y.info.prev);return x?draw(x):`<svg class="dirpic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.700l2 2.500h8.300A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/></svg>`};
+    const grid=T=>`<div class="libgrid">${T.map(t=>`<button class="libtile libgo" data-act="libOpen" data-id="${t.id}"><span class="libpic">${draw(t)}</span><b>${esc(t.name)}</b><small>${t.info.skus.length?esc(t.info.skus[0])+(t.info.skus.length>1?` +${t.info.skus.length-1}`:""):`<span class="owe">No SKU yet</span>`}</small></button>`).join("")}</div>`;
     el.innerHTML=`<div class="libtop"><button class="btn" data-act="libAdd">Upload templates</button>${L.length>7?`<input type="search" id="libQ" aria-label="Search your templates" placeholder="Search name or SKU" value="${esc(q)}">`:""}</div>
-      ${err?`<p class="hint">${esc(err)}</p>`:!rows?`<p class="hint">Loading your templates…</p>`:L.length?(S.length?byDir(S).map(([d,T])=>`<details class="libf" data-dir="${esc(d)}" ${q||opened.has(d)?"open":""}><summary><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.500a1.500 1.500 0 0 1 1.500-1.500h4.700l2 2.500h8.300A1.500 1.500 0 0 1 21 9v9a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 18z"/></svg><b>${esc(d)}</b><span>${T.length}</span></summary><ul class="liblist">${T.map(li).join("")}</ul></details>`).join(""):`<p class="hint">Nothing matches that.</p>`):`<p class="hint">Upload the LightBurn files you already cut from and link each one to its SKU. When an order comes in with that SKU, the template shows on it. SVG, DXF, PDF and AI files can be kept too.</p>`}
+      ${err?`<p class="hint">${esc(err)}</p>`:!rows?`<p class="hint">Loading your templates…</p>`:L.length?(S.length?q?grid(S):here?`<div class="libat"><button class="btn ghost small" data-lib2="up">← All folders</button><b>${esc(sel)}</b></div>${grid(here[1])}`:`<div class="libgrid">${dirs.map(([d,T])=>`<button class="libtile" data-lib2="dir" data-dir="${esc(d)}"><span class="libpic">${cover(T)}</span><b>${esc(d)}</b><small>${plural(T.length,"template")}</small></button>`).join("")}</div>`:`<p class="hint">Nothing matches that.</p>`):`<p class="hint">Upload the LightBurn files you already cut from and link each one to its SKU. When an order comes in with that SKU, the template shows on it. SVG, DXF, PDF and AI files can be kept too.</p>`}
       ${gone.length?`<details class="libgone"><summary>Deleted in the last 30 days (${gone.length})</summary><ul class="bk">${gone.map(t=>`<li><span>${esc(t.name)}<small>${esc(t.info.skus.join(", ")||t.file)}</small></span><button class="btn ghost small" data-act="libBack" data-id="${t.id}">Put back</button></li>`).join("")}</ul></details>`:""}`;
     if(focus){const i=el.querySelector("#libQ");i?.focus();i?.setSelectionRange(99,99)}
     window.lwTemplates?.libCount?.(rows?L.length:null)}
-  el.addEventListener("toggle",e=>{const d=e.target.dataset.dir;if(d&&!el.querySelector("#libQ")?.value.trim())e.target.open?opened.add(d):opened.delete(d)},true);
+  const up=()=>{if(!sel)return false;const was=sel;sel="";panel();[...el.querySelectorAll("[data-dir]")].find(b=>b.dataset.dir===was)?.focus({preventScroll:true});return true};
+  el.addEventListener("click",e=>{const b=e.target.closest("[data-lib2]");if(!b)return;if(b.dataset.lib2==="up")return up();sel=b.dataset.dir;panel();el.querySelector("[data-lib2=up]")?.focus({preventScroll:true});if(el.getBoundingClientRect().top<60)el.scrollIntoView({block:"start"})});
   el.addEventListener("input",e=>{if(e.target.id==="libQ")panel()});
 
   /* ---- the window: one template to look at, or files to name and link ---- */
@@ -132,10 +135,10 @@ const lwLib=(()=>{
   function close(sure){if(!D||D.busy)return;if(D.list&&D.list.length&&D.dirty&&!sure){D.dirty=false;toast("Not saved yet. Press again to close without saving.");return}D=D.from||null;if(D)D.dirty=false;paint()}
   async function save(){
     const none=D.list.find(d=>!d.name.trim());if(none){toast("Give each one a name first");return}
-    const mine=D,left=[];let done=0,why="";D.busy=true;D.err="";paint();
+    const mine=D,left=[],into=new Set();let done=0,why="";D.busy=true;D.err="";paint();
     for(const d of D.list){const t={id:d.id,name:d.name.trim(),skus:d.skus,dir:d.dir.trim(),ft:+(+d.info.ft).toFixed(4),pcs:d.info.pcs,prev:d.info.prev};
-      try{await(d.up?lwLibrary.add(t,d.up):lwLibrary.set(t));done++;opened.add(t.dir||autoDir(t.skus,t.name))}catch(e){left.push(d);why=e.code==="offline"?"No internet connection.":e.message}}
-    mine.busy=false;await load(true);
+      try{await(d.up?lwLibrary.add(t,d.up):lwLibrary.set(t));done++;into.add(t.dir||autoDir(t.skus,t.name))}catch(e){left.push(d);why=e.code==="offline"?"No internet connection.":e.message}}
+    mine.busy=false;sel=into.size===1?[...into][0]:into.size?"":sel;await load(true);panel();
     if(left.length){mine.list=left;mine.bad=[];mine.err=`${done?plural(done,"template")+" saved. ":""}${left.length>1?`${left.length} didn't save`:`${left[0].name} didn't save`}: ${why}`;if(D===mine)paint();return}
     D=mine.from||null;paint();toast(done>1?`${done} templates saved`:"Template saved")}
   document.addEventListener("click",async e=>{const b=e.target.closest("[data-lib]");if(!b||!D||D.busy)return;const a=b.dataset.lib,i=+b.dataset.i,d=D.list&&D.list[i];
@@ -169,5 +172,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Your own templates</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close};
+  return{el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close,up};
 })();

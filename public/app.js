@@ -1869,7 +1869,7 @@ window.lwBack=()=>{
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
   const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
-  if(view.page==="templates"&&lwTemplates.back())return true;
+  if(view.page==="templates"&&(lwTemplates.back()||lwLib.up()))return true;
   if(view.page!=="active"){go({page:"active"});return true}
   return false};
 function setStatus(o,v){
