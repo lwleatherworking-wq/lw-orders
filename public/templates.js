@@ -686,7 +686,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;p
 const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="undo" disabled>Undo</button><button id="reset" title="Start this style again">Reset</button></div></header>
 <nav id="tabs" aria-label="What to make"></nav></div>
 <section id="start"><div id="hero"><h2>What are you making?</h2><p>Open a section and pick a style. You can change every size once you’re in.</p><button id="again" hidden></button></div>
-<details id="lib" class="drop"><summary><span><h3>Your own templates</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
+<details id="lib" class="drop"><summary><span><h3>Lwleatherworking Products</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
 <div id="tiles"></div>
 <details id="saved" class="drop"><summary><span><h3>My templates</h3><small id="count">The ones you’ve saved</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><p id="note">Connecting to your saved templates…</p><div id="mine"></div></div></details></section>
 <div id="design"><div id="ctl">

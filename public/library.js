@@ -170,7 +170,7 @@ const lwLib=(()=>{
       view.ci=pickd;
       lbPending={file:t.name,data,on:startOn(data),mode:"rect",replace:null,lib:id,times:hit&&view.ci<0?Math.max(1,Math.round(hit.qty/Math.max(1,n(o.qty)))):1};lbRender()}
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
-  const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Your own templates</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
+  const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
   return{el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close,up};
 })();
