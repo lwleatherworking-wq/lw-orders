@@ -223,7 +223,7 @@ function announceText(){
   if(P.err)return "Couldn't save online just now. Changes are kept on this device and will retry";
   if(SY.busy)return "Checking Shopify for new orders…";
   if(L&&!L.ok)return "Shopify sync isn't working right now. See Setup";
-  if(L&&L.ok)return `Etsy & website orders synced ${ago(L.at)}${fresh?` · ${fresh} new order${fresh===1?"":"s"} to look at`:""}`;
+  if(L&&L.ok)return `Synced ${ago(L.at)}${fresh?` · ${fresh} new order${fresh===1?"":"s"}`:""}`;
   return "Connect Shopify on the Setup page to bring in Etsy and website orders";
 }
 const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>',
@@ -234,22 +234,21 @@ const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
   history:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></svg>',
   setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
-function renderTabbar(on,counts){
-  const items=[["active","Orders"],["running","Running"],["quotes","Quotes"],["restock","Inventory"],["templates","Templates"],["history","History"],["settings","Settings"]];
-  if(on==="setup")on="settings";
-  const tb=document.getElementById("tabbar");if(!tb)return;
-  tb.innerHTML=items.map(([k,l])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${ICONS[k]}${counts[k]?`<span class="badge">${counts[k]}</span>`:""}<span>${l}</span></button>`).join("");
-}
+// Five sections. Two of them hold more than one page, with a switch at the top
+const GROUPS=[["active","Orders",["active"]],["running","Workshop",["running"]],["quotes","Quotes",["quotes"]],["products","Products",["restock","templates"]],["more","More",["history","settings","setup"]]];
+const SUBS={restock:"Inventory",templates:"Templates",history:"History",settings:"Settings",setup:"Setup"},lastIn={products:"restock",more:"history"};
+ICONS.products=ICONS.restock;ICONS.more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></svg>';
 function renderNav(){
   if(!db)return;
-  const an=document.querySelector("#announce .wrap");if(an){if(FR.next&&FR.show)an.innerHTML=`A new version of the app is ready. <button class="lnk" data-act="freshNow">Refresh now</button>`;else an.textContent=announceText()};
-  const act=db.orders.filter(isActive).length,hist=db.orders.length-act;
-  const navs=[["active","Active orders",act],["running","Running order",runList().length],["restock","Inventory",STOCK?rsLists().now.length:null],["templates","Templates",null],["history","History",hist],["setup","Setup",null],["settings","Settings",null]];
-  const nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,qb=document.getElementById("quotesBtn");
-  if(qb){qb.innerHTML=`Quotes${nq?` <span class="qcount">${nq}</span>`:""}`;qb.setAttribute("aria-current",view.page==="quotes"||(view.page==="order"&&view.from==="quotes")?"page":"false")}
-  const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page;
-  renderTabbar(on,{active:db.orders.filter(o=>o.status==="new").length,quotes:nq,restock:STOCK?rsLists().now.length:0});
-  document.getElementById("nav").innerHTML=navs.map(([k,l,c])=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${l}${c!=null?`<span class="n">${c}</span>`:""}</button>`).join("");
+  const an=document.querySelector("#announce .wrap");if(an){if(FR.next&&FR.show)an.innerHTML=`A new version of the app is ready. <button class="lnk" data-act="freshNow">Refresh now</button>`;else an.textContent=announceText()}
+  const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page,g=GROUPS.find(x=>x[2].includes(on))||GROUPS[0];
+  if(lastIn[g[0]]&&view.page!=="order")lastIn[g[0]]=on;
+  const fresh=db.orders.filter(o=>o.status==="new").length,nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,low=STOCK?rsLists().now.length:0;
+  const count={active:fresh,quotes:nq,products:low},say={active:"new",quotes:"open",products:"to restock"};
+  const html=cls=>GROUPS.map(([k,l])=>`<button data-act="nav" data-page="${lastIn[k]||k}" ${g[0]===k?'aria-current="page"':""}>${cls==="tab"?ICONS[k]:""}${count[k]?`<span class="${cls==="tab"?"badge":"n"}" aria-label="${count[k]} ${say[k]}">${count[k]}</span>`:""}<span class="t">${l}</span></button>`).join("");
+  document.getElementById("tabbar").innerHTML=html("tab");document.getElementById("nav").innerHTML=html("top");
+  const sub=document.getElementById("subnav"),many=g[2].length>1&&view.page!=="order";sub.hidden=!many;
+  sub.innerHTML=many?g[2].map(k=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${SUBS[k]}${k==="restock"&&low?` <span class="n">${low}</span>`:""}</button>`).join(""):"";
 }
 function render(){if(db)setTimeout(pushModalRender,0);
   if(!db){document.getElementById("main").innerHTML=`<div class="skel" aria-label="Loading your orders"><div class="sk sk-h"></div><div class="sk-row">${'<div class="sk sk-c"></div>'.repeat(4)}</div>${'<div class="sk sk-o"></div>'.repeat(4)}</div>`;return}
@@ -280,28 +279,17 @@ function renderActive(){
   const list=db.orders.filter(isActive);
   const T=list.map(totals);
   const value=T.reduce((a,t)=>a+(isFinite(t.total)?t.total:0),0);
-  const deposits=list.reduce((a,o)=>a+(o.balancePaid?0:n(o.deposit)),0);
   const outstanding=T.reduce((a,t)=>a+(isFinite(t.balance)?t.balance:0),0);
-  const overdue=list.filter(o=>{const d=daysUntil(o.due);return d!=null&&d<0}).length;
-  const soon=list.filter(o=>{const d=daysUntil(o.due);return d!=null&&d>=0&&d<=7}).length;
   const hours=T.reduce((a,t)=>a+t.hrsTotal,0);
   const ex=db.orders.some(o=>o.example);
-  let shown=view.filter==="all"?list:list.filter(o=>o.status===view.filter);
+  const late=o=>{const d=daysUntil(o.due);return d!=null&&d<0},near=o=>{const d=daysUntil(o.due);return d!=null&&d>=0&&d<=7};
+  const F=[["all","All",()=>true],["late","Overdue",late],["near","Due in 7 days",near],...ACTIVE.map(([k,l])=>[k,l,o=>o.status===k])].map(([k,l,f])=>({k,l,f,c:list.filter(f).length}));
+  let shown=list.filter((F.find(x=>x.k===view.filter)||F[0]).f);
   shown=[...shown].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
   return `${view.missing?`<div class="banner"><span>That order isn't in this app. It may be one your sync settings leave out.</span><span>${/^\d+$/.test(view.missing)?`<a class="extlink" style="margin:0 12px 0 0" href="https://admin.shopify.com/store/1vw01b-1r/orders/${view.missing}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}<button class="btn small ghost" data-act="missOk">Dismiss</button></span></div>`:""}${ex?`<div class="banner"><span>These are example orders so you can see how it works.</span><button class="btn small ghost" data-act="clearEx">Clear examples</button></div>`:""}
-  <div class="pagehead"><h1>Active orders</h1><button class="btn ghost" data-act="etsyOpen">+ Add Etsy order</button></div>
-  <div class="summary">
-    <div><b>${list.length}</b><span>Open orders</span></div>
-    <div class="${overdue?"alert":""}"><b>${overdue}</b><span>Overdue</span></div>
-    <div><b>${soon}</b><span>Due in 7 days</span></div>
-    <div><b>${gbp0(value)}</b><span>Order value</span></div>
-    <div><b>${gbp0(outstanding)}</b><span>Still to collect</span></div>
-    <div><b>${hours.toFixed(1)}h</b><span>Bench time booked</span></div>
-  </div>
-  <div class="chips" role="group" aria-label="Filter by status">
-    <button class="chip" data-act="filter" data-f="all" aria-pressed="${view.filter==="all"}">All · ${list.length}</button>
-    ${ACTIVE.map(([k,l])=>`<button class="chip" data-act="filter" data-f="${k}" aria-pressed="${view.filter===k}">${l} · ${list.filter(o=>o.status===k).length}</button>`).join("")}
-  </div>
+  <div class="pagehead"><h1>Orders</h1><button class="btn ghost small" data-act="etsyOpen">+ Add Etsy order</button></div>
+  <div class="chips" role="group" aria-label="Show">${F.filter(x=>x.k==="all"||x.c||x.k===view.filter).map(x=>`<button class="chip${x.k==="late"?" late":""}" data-act="filter" data-f="${x.k}" aria-pressed="${view.filter===x.k}">${x.l} <span>${x.c}</span></button>`).join("")}</div>
+  ${list.length?`<p class="sumline"><b>${gbp0(value)}</b> of orders${outstanding>.005?` · <b>${gbp0(outstanding)}</b> to collect`:""}${hours?` · <b>${hours.toFixed(1)}h</b> bench time`:""}</p>`:""}
   ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
    `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app on the Setup page, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Setup</button></div>"}</div>`}`;
 }
@@ -313,14 +301,14 @@ function rowPic(o){
 function orderRow(o){
   const t=totals(o),d=dueInfo(o),addr=String(o.customer.address||"").trim();
   return `<button class="orow ${d.cls}" data-act="open" data-id="${o.id}">
+    <span class="opic" data-thumb="${esc(o.id)}">${rowPic(o)}</span>
     <span class="o-main">
       <span class="item">${esc(o.item)||"<em class='muted'>Untitled order</em>"}${o.qty>1?` × ${o.qty}`:""}</span>
-      <span class="cust">${esc(o.customer.name)||"No customer yet"}</span>${addr?`<span class="addr">${esc(addr)}</span>`:""}
-      <span class="o-meta"><span class="num">${o.num}</span>${o.example?'<span class="tag-ex">example</span>':""}${o.shopify?`<span class="src src-${o.shopify.src}">${SRC[o.shopify.src].label}</span>`:""}<span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
+      <span class="o-who"><span class="cust">${esc(o.customer.name)||"No customer yet"}</span>${addr?`<span class="addr">${esc(addr)}</span>`:""}</span>
+      <span class="o-meta"><span class="num">${o.num}${o.shopify?`<span class="${o.shopify.src==="web"?"web":""}"> · ${SRC[o.shopify.src].label}</span>`:""}</span>${o.example?'<span class="tag-ex">example</span>':""}<span class="pill st-${o.status}">${STATUS[o.status]}</span></span>
     </span>
     <span class="o-due"><span class="duetag ${d.cls}">${d.txt}</span></span>
-    <span class="o-money"><b>${isFinite(t.total)?gbp(t.total).replace(/\.00$/,""):"—"}</b><small>${t.balance>0.005?`<span class="owe">${gbp(t.balance)} to collect</span>`:"Paid in full"}${t.hasAgreed||!isFinite(t.total)?"":" · suggested"}</small></span>
-    <span class="opic" data-thumb="${esc(o.id)}">${rowPic(o)}</span>
+    <span class="o-money"><b>${isFinite(t.total)?gbp(t.total).replace(/\.00$/,""):"—"}</b><small>${t.balance>0.005?`<span class="owe">${gbp(t.balance)} to collect</span>`:"Paid"}${t.hasAgreed||!isFinite(t.total)?"":" · suggested"}</small></span>
   </button>`;
 }
 
@@ -432,15 +420,15 @@ function renderOrder(){
   const o=cur(),t=totals(o),open=isActive(o);
   const tabs=[["info","Info"],["costing","Costing"],["quote","Quote"]];
   const backTo=["quotes","running"].includes(view.from)?view.from:(open?"active":"history");
-  return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",running:"Running order",active:"Active orders",history:"History"}[backTo]}</button>
+  return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",running:"Workshop",active:"Orders",history:"History"}[backTo]}</button>
   <div class="ohead">
-    <div><div class="meta">${o.num} · started ${fmtDate(o.created)}${o.example?' <span class="tag-ex">example</span>':""}</div>
+    <div><div class="meta">${o.num} · ${open&&o.due?`<span class="${dueInfo(o).cls==="overdue"?"owe":""}">${dueInfo(o).txt}</span>, ${fmtShort(o.due)}`:`ordered ${fmtDate(o.created)}`}${o.example?' <span class="tag-ex">example</span>':""}</div>
       <h1 id="oTitle">${esc(o.item)||"New order"}</h1>
       <div class="muted" id="oCust">${esc(o.customer.name)||"No customer yet"}</div></div>
     <div class="statusbox">
       <select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>
       ${open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
-      ${shopHeadBtn(o)}
+      ${o.shopify&&view.tab==="info"?"":shopHeadBtn(o)}
     </div>
   </div>
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</div>
@@ -450,37 +438,67 @@ function f(o,path,label,type="text",extra=""){
   const v=path.split(".").reduce((a,k)=>a?.[k],o);
   return `<div ${extra}><label for="f-${path}">${label}</label><input type="${type}" id="f-${path}" data-f="${path}" value="${esc(v)}"${type==="number"?' step="any" min="0"':""}></div>`;
 }
+// Sections on an order that fold away. What's in them shows on the closed line, and one that holds something you'd need to see starts open
+const KEY_FOLD="lwOrders.folds.v1";let FOLD_KEEP={};try{FOLD_KEEP=JSON.parse(localStorage.getItem(KEY_FOLD)||"{}")||{}}catch(_){}
+const FOLD_NOW={};
+const foldKey=o=>o.shopify?"shop":"hand";
+function foldInfo(o){
+  const t=totals(o),c=o.customer,j=(...a)=>a.map(x=>String(x??"").trim()).filter(Boolean),ex=(o.extras||[]).filter(exOn),sp=specOf(o.spec),ph=phList(o.id).length,note=runNote(o),hand=!o.shopify,paid=isFinite(t.total)&&t.balance<=.005;
+  return{customer:[j(c.name,c.address,c.phone,c.email).join(" · ")||"No customer yet",hand],
+    order:[j(n(o.qty)>1?`${o.qty} of them`:"",o.due?`due ${fmtShort(o.due)}`:"no due date").join(" · "),hand],
+    notes:[note.split("\n")[0]||"None",!!note||hand],spec:[sp.join(" · ")||"Nothing added",(hand?sp:sp.filter(x=>!/^Personalisation:/.test(x))).length>0||["enquiry","quoted"].includes(o.status)],
+    extras:[ex.length?ex.map(x=>x.desc||"Extra item").join(", "):"None",(o.extras||[]).length>0],photos:[ph?`${ph} photo${ph===1?"":"s"}`:"None",ph>0],
+    money:[isFinite(t.total)?`${gbp(t.total)} · ${paid?"paid":gbp(t.balance)+" to collect"}${t.hasAgreed?"":" · suggested price"}`:"No price yet",!paid],
+    log:[`${o.log.length} note${o.log.length===1?"":"s"}`,false],del:["",false]}}
+const foldOpen=(o,k,def)=>FOLD_NOW[o.id+k]??((FOLD_KEEP[foldKey(o)]||{})[k]||def);
+function fold(o,F,k,title,body,attr=""){const[d,def]=F[k];return `<details class="card fold" data-fold="${k}" ${foldOpen(o,k,def)?"open":""} ${attr}><summary><h2>${title}</h2><span class="dig">${esc(d)}</span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div>${body}</div></details>`}
+// Keeps the closed lines right as you type, and opens Photos when there turn out to be some
+function foldSync(){const o=cur();if(!o||view.page!=="order"||view.tab!=="info")return;const F=foldInfo(o);
+  main.querySelectorAll("[data-fold]").forEach(e=>{const k=e.dataset.fold;e.querySelector(".dig").textContent=F[k][0];if(k==="photos"&&!e.open&&foldOpen(o,k,F[k][1]))e.open=true})}
+document.addEventListener("click",e=>{const s=e.target.closest("[data-fold]>summary"),o=s&&cur();if(!o)return;const k=s.parentElement.dataset.fold,to=!s.parentElement.open,g=foldKey(o);
+  FOLD_NOW[o.id+k]=to;FOLD_KEEP[g]={...(FOLD_KEEP[g]||{}),[k]:to};if(!to)delete FOLD_KEEP[g][k];try{localStorage.setItem(KEY_FOLD,JSON.stringify(FOLD_KEEP))}catch(_){}});
+const tip=t=>`<details class="tip"><summary aria-label="What's this?">?</summary><p class="hint">${t}</p></details>`;
+// What was bought: the first thing you see on an order from the website or Etsy
+function makeCard(o){
+  const sh=o.shopify,nid=String(sh.id).split("/").pop(),per=String(o.spec.personalisation||"").trim();
+  return `<section class="card make"><div class="makehead"><h2>To make</h2><span>${etsyBtn(o)}<a class="extlink" href="https://admin.shopify.com/store/1vw01b-1r/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a></span></div>
+    <ul class="made">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span><b>${li.qty>1?`${li.qty} × `:""}${esc(li.title)}</b>${li.variant?`<span class="var">${esc(li.variant)}</span>`:""}${li.sku?`<small>${esc(li.sku)}</small>`:""}${lwLib.chip(li.sku,o)}</span><span class="pr">${gbp(li.price)}</span></li>`).join("")}</ul>
+    ${per?`<p class="per"><small>Personalisation</small>${esc(per)}</p>`:sh.receipt?`<p class="hint" style="margin:10px 0 0">Etsy doesn't pass on personalisation. If there is some, open the order on Etsy and type it in under Specification.</p>`:""}</section>`}
 function renderInfo(o,t){
+  const F=foldInfo(o),D=(...a)=>fold(o,F,...a);
   return `<div class="two"><div class="stack">
-  <section class="card stitch"><h2>Customer</h2><div class="fields">
-    ${f(o,"customer.name","Name","text",'class="span2"')}
-    <div><label for="f-customer.source">Where from</label><select id="f-customer.source" data-f="customer.source">${SOURCES.map(s=>`<option ${o.customer.source===s?"selected":""}>${s}</option>`).join("")}</select></div>
-    ${f(o,"customer.phone","Phone","tel")}${f(o,"customer.email","Email","email",'class="span2"')}
-    ${f(o,"customer.address","Address / delivery","text",'class="span2"')}</div></section>
-  <section class="card stitch"><h2>The order</h2><div class="fields">
-    ${f(o,"item","Item","text",'class="span2"')}${f(o,"qty","Quantity","number")}
-    ${f(o,"created","Order date","date")}${f(o,"due","Due date","date")}</div></section>
-  ${extrasCard(o)}
-  <section class="card stitch"><h2>Specification</h2><div class="fields">
+  ${o.shopify?makeCard(o):""}
+  ${o.shopify?"":D("customer","Customer",custFields(o))+D("order","The order",orderFields(o))}
+  ${D("notes","Notes",`<textarea id="f-notes" data-f="notes" aria-label="Notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea>`)}
+  ${o.shopify?D("customer","Customer",custFields(o)):""}
+  ${D("photos","Photos",`<div class="phs" data-photos="${esc(o.id)}" data-add="1">${phTiles(o.id,true)}</div>`,`data-phdrop="${esc(o.id)}"`)}
+  ${D("spec","Specification",`<div class="fields">
     ${f(o,"spec.leather","Leather & weight")}${f(o,"spec.colour","Colour / dye")}${f(o,"spec.thread","Thread colour")}
-    ${f(o,"spec.hardware","Hardware")}${f(o,"spec.size","Size / measurements")}${f(o,"spec.personalisation","Personalisation","text")}</div></section>
-  <section class="card stitch"><h2>Notes</h2><textarea id="f-notes" data-f="notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea></section>
-  <section class="card stitch" data-phdrop="${esc(o.id)}"><h2>Photos</h2><p class="hint">Sketches, reference pictures, stamp artwork, the finished piece.</p><div class="phs" data-photos="${esc(o.id)}" data-add="1">${phTiles(o.id,true)}</div></section>
+    ${f(o,"spec.hardware","Hardware")}${f(o,"spec.size","Size / measurements")}${f(o,"spec.personalisation","Personalisation","text")}</div>`)}
+  ${D("extras","Extra items",extrasBody(o))}
   </div>
   <div class="stack">
-  ${o.shopify?onlineCard(o):shopifyPushCard(o)}
-  <section class="card"><h2>Money</h2><div class="fields" style="grid-template-columns:1fr 1fr">
+  ${o.shopify?"":shopifyPushCard(o)}
+  ${D("money","Money",`${o.shopify?`<div class="money-list" style="margin-bottom:12px"><div><span>Payment</span><span>${niceStatus(o.shopify.financial)}</span></div><div><span>Dispatch</span><span>${niceStatus(o.shopify.fulfillment)}</span></div><div><span>Customer paid</span><span>${gbp(o.shopify.total)}</span></div></div>`:""}<div class="fields" style="grid-template-columns:1fr 1fr">
     <div><label for="f-price">Agreed price each £</label><input type="number" step="any" min="0" id="f-price" data-f="price" value="${esc(o.price)}" placeholder="${isFinite(t.suggested)?t.suggested.toFixed(2):""}"></div>
     ${f(o,"deposit","Deposit paid £","number")}</div>
     <label class="check" style="margin:12px 0;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink)"><input type="checkbox" id="f-balancePaid" data-f="balancePaid" ${o.balancePaid?"checked":""}> Paid in full</label>
-    <div class="money-list" id="moneyList">${moneyList(o)}</div></section>
-  <section class="card"><h2>Activity</h2>
-    <ul class="log">${o.log.map(l=>`<li><time>${new Date(l.t).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
-    <div class="lognote"><input type="text" id="logNote" placeholder="Add a note, e.g. sent photos"><button class="btn small" data-act="addNote">Add</button></div></section>
-  <section class="card"><h2>Delete order</h2><p class="hint" style="margin:0 0 10px">You can put it back from Settings for 30 days. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
-    <button class="btn danger" data-act="delete" id="delBtn">Delete ${o.num}</button></section>
+    <div class="money-list" id="moneyList">${moneyList(o)}</div>`)}
+  ${o.shopify?D("order","Quantity and dates",orderFields(o)):""}
+  ${D("log","Activity",`<ul class="log">${o.log.map(l=>`<li><time>${new Date(l.t).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
+    <div class="lognote"><input type="text" id="logNote" aria-label="Add a note" placeholder="Add a note, e.g. sent photos"><button class="btn small" data-act="addNote">Add</button></div>`)}
+  ${D("del","Delete order",`<p class="hint" style="margin:0 0 10px">You can put it back from Settings for 30 days. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
+    <button class="btn danger" data-act="delete" id="delBtn">Delete ${o.num}</button>`)}
   </div></div>`;
 }
+const custFields=o=>`<div class="fields">
+    ${f(o,"customer.name","Name","text",'class="span2"')}
+    <div><label for="f-customer.source">Where from</label><select id="f-customer.source" data-f="customer.source">${SOURCES.map(s=>`<option ${o.customer.source===s?"selected":""}>${s}</option>`).join("")}</select></div>
+    ${f(o,"customer.phone","Phone","tel")}${f(o,"customer.email","Email","email",'class="span2"')}
+    ${f(o,"customer.address","Address / delivery","text",'class="span2"')}</div>`;
+const orderFields=o=>`<div class="fields">
+    ${f(o,"item","Item","text",'class="span2"')}${f(o,"qty","Quantity","number")}
+    ${f(o,"created","Order date","date")}${f(o,"due","Due date","date")}</div>`;
 function moneyList(o){
   const t=totals(o);
   return `<div><span>${t.hasAgreed?"Agreed":"Suggested"} price${t.q>1?` × ${t.q}`:""}</span><span>${isFinite(t.mainTotal)?gbp(t.mainTotal):"—"}</span></div>
@@ -629,7 +647,7 @@ function quoteText(o){
   [Q.msgOutro,Q.msgSignoff].map(fill).filter(Boolean).forEach(x=>s+=`\n\n${x}`);
   return s;
 }
-function extrasCard(o){
+function extrasBody(o){
   const ex=o.extras||[];
   const R=(x,i)=>{const rx=exCalc(o,x),s=compute(x.costing,"").suggested;
     return `<div class="row ex-line"><input type="text" aria-label="Description" placeholder="e.g. Matching keyring" data-ex="desc" data-i="${i}" value="${esc(x.desc)}">
@@ -638,11 +656,10 @@ function extrasCard(o){
     <button class="btn ghost small" data-act="costExtra" data-i="${i}" title="Work out what this item costs to make: leather, materials, labour">Costing${rx.cost>0?` · ${gbp0(rx.cost)}`:""}</button>
     <button class="x" data-act="delExtra" data-i="${i}" aria-label="Remove item">×</button></div>
     <div class="fields ex-spec">${SPEC_FIELDS.map(([k,l])=>`<div><label for="exs-${i}-${k}">${l}</label><input type="text" id="exs-${i}-${k}" data-exs="${k}" data-i="${i}" value="${esc((x.spec||{})[k])}"></div>`).join("")}</div>`};
-  return `<section class="card stitch"><h2>Extra items <span class="tot" id="exTot">${extrasTot(o)}</span></h2>
-    <p class="hint">Anything else on this order with its own price, such as a matching keyring, gift box or repair. Each one has its own costing and shows as its own line on the quote. Leave the price blank to use the suggested price from its costing.</p>
+  return `<p class="extot"><b id="exTot">${extrasTot(o)}</b>${tip("Anything else on this order with its own price, such as a matching keyring, gift box or repair. Each one has its own costing and shows as its own line on the quote. Leave the price blank to use the suggested price from its costing.")}</p>
     ${ex.length?`<div class="row ex-line line-head" aria-hidden="true"><span>Description</span><span>Qty</span><span>Agreed £ each</span><span>Cost to make</span><span></span></div>`:""}
     <div class="lines">${ex.map((x,i)=>`<div class="ex-item">${R(x,i)}</div>`).join("")}</div>
-    <button class="add" data-act="addExtra">+ Add item</button></section>`;
+    <button class="add" data-act="addExtra">+ Add item</button>`;
 }
 function extrasTot(o){const t=totals(o);return t.exTotal?`${gbp(t.exTotal)} · order total ${isFinite(t.total)?gbp(t.total):"—"}`:""}
 function renderQuote(o){
@@ -673,7 +690,10 @@ function renderQuote(o){
 }
 
 /* ---------- Quote PDF (built in-app, no internet needed) ---------- */
-const LOGO={w:545,h:600,b64:document.getElementById("splashLogo").src.split(",")[1]};
+const LOGO={w:545,h:600,b64:""};
+// The logo for quote PDFs. The phone or PC keeps its own copy after the first time
+const logoReady=()=>LOGO.b64?Promise.resolve():fetch("/logo-1.jpg").then(r=>{if(!r.ok)throw 0;return r.blob()}).then(b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>{LOGO.b64=f.result.split(",")[1];ok()};f.onerror=no;f.readAsDataURL(b)}));
+setTimeout(()=>logoReady().catch(()=>{}),4000);
 const PDF=(()=>{
   const HW=[278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
   const HBW=[278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584];
@@ -847,6 +867,7 @@ async function saveFile(filename,data,okMsg){
     toast(c==="rate_limited"?"A save is already waiting for your OK.":"Couldn't save the file"+(e&&e.message?": "+e.message:"."));return false}
 }
 async function pdfAction(o){
+  try{await logoReady()}catch(_){toast("Couldn't load your logo for the PDF. Check your connection and try again.");return}
   let bytes;try{bytes=buildQuotePdf(o)}catch(e){console.error(e);toast("Couldn't build the PDF: "+e.message);return}
   const ok=await saveFile(quoteFileName(o),new Blob([bytes],{type:"application/pdf"}),["enquiry","new"].includes(o.status)?"Quote saved. Mark it as sent once it's gone out.":"Quote saved");
   if(!ok)return;
@@ -1444,7 +1465,7 @@ function renderRunning(){
   const set=view.runSet?`<div class="runset"><section><h2>Details on each job</h2><p class="hint" style="margin:0 0 8px">Tick what you want to see. Use the arrows to change the order it appears in.</p>
     ${c.fields.map(([k,on],i)=>`<div class="rf"><label class="check"><input type="checkbox" data-runf="${k}" ${on?"checked":""}> ${RUN_LABEL[k]}</label><button data-act="runField" data-i="${i}" data-d="-1" aria-label="Move ${RUN_LABEL[k]} up" ${i?"":"disabled"}>↑</button><button data-act="runField" data-i="${i}" data-d="1" aria-label="Move ${RUN_LABEL[k]} down" ${i<c.fields.length-1?"":"disabled"}>↓</button></div>`).join("")}</section>
     <section class="runst"><h2>Orders to include</h2><p class="hint" style="margin:0 0 8px">By status.</p>${ACTIVE.map(([k,l])=>`<label class="check"><input type="checkbox" data-runst="${k}" ${c.st.includes(k)?"checked":""}> ${l} (${db.orders.filter(o=>o.status===k).length})</label>`).join("")}</section></div>`:"";
-  return `<div class="pagehead"><h1>Running order</h1><div class="runacts"><button class="btn ghost" data-act="runSet" aria-expanded="${!!view.runSet}">${view.runSet?"Done":"Customise"}</button>${list.length?`<button class="btn" data-act="runPdf">Save as PDF</button>`:""}</div></div>${set}
+  return `<div class="pagehead"><h1>Workshop</h1><div class="runacts"><button class="btn ghost" data-act="runSet" aria-expanded="${!!view.runSet}">${view.runSet?"Done":"Customise"}</button>${list.length?`<button class="btn" data-act="runPdf">Save as PDF</button>`:""}</div></div>${set}
   ${list.length?`<div class="run"><section class="runq" aria-label="Queue"><h2>Queue ${manual?`<button class="btn ghost small" data-act="runReset">Sort by due date</button>`:""}</h2>
     <p class="hint" style="margin:0 0 10px">${manual?"In your own order. New orders join at the bottom.":"Soonest due first. Drag to set your own order."}</p>
     <ol id="runOl">${list.map((o,i)=>{const d=dueInfo(o);return `<li class="rq ${d.cls}" data-id="${esc(o.id)}"><button class="grip" data-grip aria-hidden="true" tabindex="-1">⠿</button>
@@ -1767,6 +1788,7 @@ function renderSetup(){
 /* ---------- events ---------- */
 function setPath(o,path,val){const ks=path.split(".");let t=o;ks.slice(0,-1).forEach(k=>t=t[k]);t[ks.at(-1)]=val}
 const main=document.getElementById("main");
+for(const t of ["input","change"])main.addEventListener(t,()=>setTimeout(foldSync,0));
 main.addEventListener("input",e=>{
   const el=e.target,o=cur();
   if(el.id==="histSearch"){view.q=el.value;const pos=el.selectionStart;render();const s=document.getElementById("histSearch");s.focus();s.setSelectionRange(pos,pos);return}
@@ -2057,7 +2079,7 @@ function phTiles(id,add){
     +(add?`<button class="ph addp" data-act="phAdd" data-id="${esc(id)}">+ Add photos</button>`:"");
 }
 // Only the photo boxes are redrawn, so nothing being typed is disturbed
-function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(el.dataset.photos===id)el.innerHTML=phTiles(id,!!el.dataset.add)});
+function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(el.dataset.photos===id)el.innerHTML=phTiles(id,!!el.dataset.add)});foldSync();
   document.querySelectorAll("[data-phsec]").forEach(el=>{if(el.dataset.phsec===id)el.hidden=!phList(id).length});
   document.querySelectorAll("[data-thumb]").forEach(el=>{const o=el.dataset.thumb===id&&db.orders.find(x=>x.id===id);if(o)el.innerHTML=rowPic(o)})}
 async function phNeed(){

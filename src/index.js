@@ -19,7 +19,7 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-const FILES = /^\/(app\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png)$/;
+const FILES = /^\/(app\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
 // Which version of the app's own files is live. Changes when any of them does, so an open app knows to refresh
 const PARTS = ["app.html", "store.js", "templates.js", "library.js", "app.js"];
 export async function version(env, origin) {
@@ -121,7 +121,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true, v: await version(env, url.origin) });
-    if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
+    if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", path.startsWith("/logo-") ? "public, max-age=31536000, immutable" : "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
     const lacks = ["APP_PASSCODE", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"].filter(k => !env[k]);
     if (lacks.length) return html(page("Setup", `<h1>Not set up yet</h1><p>These are missing from GitHub: ${lacks.join(", ")}.</p>`), 503);
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("origin") !== url.origin) return json({ error: "Wrong origin" }, 403);
