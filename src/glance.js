@@ -38,7 +38,8 @@ export async function glance(env) {
     rows.push(row({ id, key: id, num: o.name, status: "new", due: addDays(day, Number(sync.leadDays ?? 7) || 0), who: (o.customer?.displayName || o.shippingAddress?.name || "").trim(), item: "", qty: 1, extras: 0, total: Number(o.totalPriceSet?.shopMoney?.amount) || null },
       o.lineItems.nodes.map(l => ({ title: l.title, variant: l.variantTitle === "Default Title" ? "" : l.variantTitle || "", qty: l.quantity, img: l.image?.url }))));
   }
-  const show = list(run.st).length ? run.st : ["new", "deposit", "making", "ready"], pos = new Map(list(run.order).map((id, i) => [id, i])), at = o => pos.get(o.id) ?? 1e9, n = o => +String(o.num).replace(/\D/g, "") || 0;
+  const show = [...new Set([...(list(run.st).length ? run.st : ["new", "deposit", "making", "ready"]), "enquiry"])],   // enquiries always show on the widget
+    pos = new Map(list(run.order).map((id, i) => [id, i])), at = o => pos.get(o.id) ?? 1e9, n = o => +String(o.num).replace(/\D/g, "") || 0;
   const orders = rows.filter(o => show.includes(o.status)).sort((a, b) => at(a) - at(b) || (a.due || "9999").localeCompare(b.due || "9999") || n(a) - n(b));
   // No shop picture: the first photo you added. The widget manages without if that can't be read
   const bare = orders.filter(o => !o.pic).map(o => o.id);
