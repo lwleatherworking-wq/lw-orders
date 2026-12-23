@@ -55,7 +55,6 @@ public class OrdersWidget extends AppWidgetProvider {
         v.setEmptyView(R.id.list, R.id.empty);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent app = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        v.setOnClickPendingIntent(R.id.open, app);
         v.setOnClickPendingIntent(R.id.title, app);
         v.setOnClickPendingIntent(R.id.empty, app);
         for (int i = 0; i < TABS.length; i++) {   // each needs its own number, or Android treats them all as the last one

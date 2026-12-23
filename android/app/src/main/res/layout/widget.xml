@@ -13,8 +13,6 @@
         </LinearLayout>
         <ImageButton android:id="@+id/refresh" android:layout_width="44dp" android:layout_height="44dp" android:background="@android:color/transparent"
             android:src="@drawable/ic_refresh" android:contentDescription="@string/refresh" />
-        <TextView android:id="@+id/open" android:layout_width="wrap_content" android:layout_height="40dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp"
-            android:background="@drawable/widget_button" android:text="@string/open" android:contentDescription="@string/open_app" android:textSize="14sp" android:textStyle="bold" android:textColor="@color/page" android:maxLines="1" />
     </LinearLayout>
     <FrameLayout android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1">
         <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent" android:divider="@color/line" android:dividerHeight="1dp"
