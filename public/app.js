@@ -216,7 +216,9 @@ function totals(o){const r=compute(o.costing,o.price),q=Math.max(1,Math.round(n(
 /* ---------- view state ---------- */
 let view={page:"active",id:null,tab:"info",filter:"all",q:"",from:"",qf:"open",ci:-1};
 const isActive=o=>!(o.status in Object.fromEntries(CLOSED));
-const cur=()=>db.orders.find(o=>o.id===view.id);
+// A new quote stays here, unsaved and on this device only, until Create quote is pressed
+let DRAFT=null;
+const cur=()=>db.orders.find(o=>o.id===view.id)||(DRAFT&&DRAFT.id===view.id?DRAFT:null);
 function go(v){if(v.page==="setup"){v={...v,page:"settings"};SET_OPEN.add("shop")}const was=view.page+view.id;Object.assign(view,v);render();window.scrollTo(0,0);
   if(view.page+view.id!==was){const m=document.getElementById("main");m.classList.remove("fade");void m.offsetWidth;m.classList.add("fade")}}
 
@@ -448,7 +450,7 @@ const roundOpts=v=>[["5","Up to nearest £5"],["1","Up to nearest £1"],["99","T
 
 /* ---------- order detail ---------- */
 function renderOrder(){
-  const o=cur(),t=totals(o),open=isActive(o);
+  const o=cur(),t=totals(o),open=isActive(o),draft=o===DRAFT;
   const tabs=[["info","Info"],["costing","Costing"],["quote","Quote"]];
   const backTo=["quotes","running"].includes(view.from)?view.from:(open?"active":"history");
   return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",running:"Workshop",active:"Orders",history:"History"}[backTo]}</button>
@@ -457,11 +459,13 @@ function renderOrder(){
       <h1 id="oTitle">${esc(o.item)||"New order"}</h1>
       <div class="muted" id="oCust">${esc(o.customer.name)||"No customer yet"}</div></div>
     <div class="statusbox">
-      <select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>
-      ${open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
-      ${o.shopify?"":shopHeadBtn(o)}
+      ${draft?"":`<select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>`}
+      ${draft?"":open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
+      ${o.shopify||draft?"":shopHeadBtn(o)}
     </div>
   </div>
+  ${draft?`<div class="draftbar"><span><strong>New quote, not saved yet.</strong> Fill in what you know, then create it. Nothing is kept until you do.</span>
+    <span class="draftbtns"><button class="btn ghost" data-act="draftDrop">Discard</button><button class="btn flame" data-act="draftMake">Create quote</button></span></div>`:""}
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</div>
   ${view.tab==="info"?renderInfo(o,t):view.tab==="costing"?renderCosting(o):renderQuote(o)}`;
 }
@@ -932,7 +936,7 @@ function renderQuotes(){
     .sort((a,b)=>(b.o.quoteIssued||b.o.created||"").localeCompare(a.o.quoteIssued||a.o.created||""));
   const chip=(k,l,c)=>c||f===k||k==="open"?`<button class="chip" data-act="qfilter" data-f="${k}" aria-pressed="${f===k}">${l} <span>${c}</span></button>`:"";
   const cnt=k=>all.filter(x=>x.st===k).length;
-  return `<div class="pagehead"><h1>Quotes${tip("A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.")}</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
+  return `${DRAFT?`<div class="banner" style="margin-bottom:14px"><span>You have a quote you haven't created yet${DRAFT.customer.name||DRAFT.item?`: ${esc(DRAFT.customer.name||DRAFT.item)}`:""}.</span><span><button class="btn small" data-act="draftGo">Carry on</button> <button class="btn small ghost" data-act="draftDrop">Discard</button></span></div>`:""}<div class="pagehead"><h1>Quotes${tip("A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.")}</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
   <div class="chips" role="group" aria-label="Filter quotes">
     ${chip("open","Open",open.length)}${chip("draft","Draft",cnt("draft"))}${chip("sent","Sent",cnt("sent"))}${chip("accepted","Accepted",cnt("accepted"))}${chip("expired","Expired",cnt("expired"))}${chip("declined","Declined",cnt("declined"))}${chip("all","All",all.length)}
   </div>
@@ -1246,6 +1250,7 @@ function shopifyLines(o){
 function shipOf(o){return o.ship!=null?!!o.ship:(n(o.costing.postage)>0||!!(o.customer.address||"").trim()||!!o.etsyReceipt||o.customer.source==="Etsy")}
 function payState(o){return o.balancePaid?"paid":n(o.deposit)>0?"deposit":"unpaid"}
 function shopifyPushCard(o){
+  if(o===DRAFT)return "";   // nothing to send until the quote exists
   const busy=PUSH.busy===o.id,dr=o.shopifyDraft,shopSlug="1vw01b-1r";
   if(dr)return `<section class="card"><h2>Shopify <span class="tot">${esc(dr.name)}</span></h2>
     <p class="hint">Draft order ${esc(dr.name)} is in Shopify. Open it, press Collect payment, then Payment due later (or Mark as paid). It links up here on the next sync and takes the order number.${dr.error?` Shopify said: ${esc(dr.error)}`:""}</p>
@@ -1897,7 +1902,13 @@ function act(a,b){
       saveFile(`Running order ${today()}.pdf`,new Blob([by],{type:"application/pdf"}),"Running order saved");break}
     case "new":{const no=newOrder();db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",ci:-1});setTimeout(()=>document.getElementById("f-customer.name")?.focus(),30);break}
     case "open":go({page:"order",id:b.dataset.id,tab:b.dataset.tab||"info",from:b.dataset.from||"",ci:-1});break;
-    case "newQuote":{const no=newOrder();no.status="enquiry";db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",from:"quotes",ci:-1});toast("New quote started. Fill in the Info and Costing tabs, then Save PDF on the Quote tab.");break}
+    case "newQuote":{if(!DRAFT){DRAFT=newOrder();DRAFT.status="enquiry"}go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break}
+    case "draftMake":{if(!DRAFT)break;const o=DRAFT;
+      if(!String(o.item||"").trim()&&!String(o.customer.name||"").trim()){toast("Add a customer or an item first");document.getElementById("f-customer.name")?.focus();break}
+      o.num=nextNum();o.log=[];addLog(o,"Quote created");DRAFT=null;db.orders.push(o);saveNow();render();toast(`Quote ${o.num} created`);break}
+    case "draftDrop":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to discard";break}DRAFT=null;go({page:"quotes"});toast("Discarded");break;
+    case "draftGo":go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break;
+    case "oldNewQuote":{const no=newOrder();no.status="enquiry";db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",from:"quotes",ci:-1});toast("New quote started. Fill in the Info and Costing tabs, then Save PDF on the Quote tab.");break}
     case "qfilter":view.qf=b.dataset.f;render();break;
     case "filter":view.filter=b.dataset.f;render();break;
     case "tab":view.tab=b.dataset.tab;if(view.tab!=="costing")view.ci=-1;render();break;
@@ -2034,7 +2045,7 @@ function phTiles(id,add){
     :p.err?`<button class="ph bad" data-act="phRetry" data-id="${esc(id)}" data-p="${esc(p.id)}"><span>Not saved. Try again</span></button>`
     :p.full?`<div class="ph wait"><img alt="" src="${phSrc(p.thumb)}"><span>Saving…</span></div>`
     :`<button class="ph" data-act="phOpen" data-id="${esc(id)}" data-p="${esc(p.id)}" aria-label="Open photo ${i+1}"><img alt="" src="${phSrc(p.thumb)}"></button>`).join("")
-    +(add?`<button class="ph addp" data-act="phAdd" data-id="${esc(id)}">+ Add photos</button>`:"");
+    +(add&&DRAFT&&DRAFT.id===id?`<p class="hint" style="margin:0">You can add photos once the quote is created.</p>`:add?`<button class="ph addp" data-act="phAdd" data-id="${esc(id)}">+ Add photos</button>`:"");
 }
 // Only the photo boxes are redrawn, so nothing being typed is disturbed
 function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(el.dataset.photos===id)el.innerHTML=phTiles(id,!!el.dataset.add)});foldSync();
