@@ -220,7 +220,7 @@ const isActive=o=>!(o.status in Object.fromEntries(CLOSED));
 let DRAFT=null;
 const cur=()=>db.orders.find(o=>o.id===view.id)||(DRAFT&&DRAFT.id===view.id?DRAFT:null);
 function go(v){if(v.page==="setup"){v={...v,page:"settings"};SET_OPEN.add("shop")}const was=view.page+view.id;Object.assign(view,v);render();window.scrollTo(0,0);
-  if(view.page+view.id!==was){const m=document.getElementById("main");m.classList.remove("fade");void m.offsetWidth;m.classList.add("fade")}}
+  if(view.page+view.id!==was){const m=document.getElementById("main");m.classList.remove("fade","from-l","from-r");void m.offsetWidth;m.classList.add("fade")}}
 
 function announceText(){
   const L=db.sync&&db.sync.last,Q={...DEFAULT_QUOTE,...(db.settings.quote||{})};
@@ -2499,6 +2499,28 @@ function freshBack(){
     const v=t.view;delete t.view;sessionStorage.setItem("lwOrders.fresh",JSON.stringify(t));
     if(Date.now()-t.at>60000||(v.page==="order"&&!db.orders.some(o=>o.id===v.id)))return;
     Object.assign(view,v);setTimeout(()=>{window.scrollTo(0,t.y||0);toast("App updated")},0)}catch(_){}}
+// Swipe left or right on a phone: through the pages in the order they're shown, or an order's own tabs while one is open
+const swipePages=()=>GROUPS.flatMap(g=>g[2]);
+function swipeTo(d){
+  let done=false;
+  if(view.page==="order"){
+    const t=[...document.querySelectorAll('#main [data-act="tab"]')],b=t[t.findIndex(x=>x.dataset.tab===view.tab)+d];if(b&&view.tab){b.click();done=true}}
+  else{const L=swipePages(),i=L.indexOf(view.page),to=i<0?null:L[i+d];if(to){view.job=null;go({page:to,from:""});done=true}}
+  if(done){const m=document.getElementById("main");m.classList.remove("fade","from-l","from-r");void m.offsetWidth;m.classList.add(d>0?"from-r":"from-l")}
+  return done}
+// Not while something's open on top, a template is being picked for an order, or the finger is on a box being typed in or something that moves sideways itself
+function swipeOk(e){
+  if(!db||e.touches.length!==1||tplFor||TP||PH.open||lbPending||etsyImp||pushOpen||lwLib.isOpen()||document.querySelector('[role="dialog"]'))return false;
+  return !e.composedPath().some(n=>n instanceof Element&&(n.matches("input[type=range],[data-grip],:is(input,textarea,[contenteditable]):focus")||(n.scrollWidth>n.clientWidth+2&&/auto|scroll/.test(getComputedStyle(n).overflowX))))}
+let swipe=null;
+document.addEventListener("touchstart",e=>{const t=e.touches[0];swipe=swipeOk(e)?{x:t.clientX,y:t.clientY,at:Date.now(),top:scrollY,sel:String(getSelection())}:null},{passive:true});
+document.addEventListener("touchmove",e=>{if(e.touches.length>1)swipe=null},{passive:true});
+document.addEventListener("touchcancel",()=>{swipe=null},{passive:true});
+document.addEventListener("touchend",e=>{const S=swipe;swipe=null;if(!S)return;
+  const t=e.changedTouches[0],x=t.clientX-S.x,y=t.clientY-S.y;
+  if(Math.abs(x)<60||Math.abs(x)<2*Math.abs(y)||Date.now()-S.at>700||Math.abs(scrollY-S.top)>40||String(getSelection())!==S.sel)return;   // too short, slanted or slow, or it was scrolling or highlighting text
+  document.activeElement?.blur?.();   // saves a box you were typing in, as tapping a tab does
+  swipeTo(x<0?1:-1)},{passive:true});
 window.lwHold=mins=>{FR.hold=Date.now()+mins*60000};
 for(const t of ["pointerdown","keydown","input","wheel","touchmove"])document.addEventListener(t,()=>{FR.touch=Date.now()},{capture:true,passive:true});
 // Choosing a file or taking a photo leaves the app and comes back: that isn't a time to refresh
