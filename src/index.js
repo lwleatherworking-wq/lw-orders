@@ -121,7 +121,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true, v: await version(env, url.origin) });
-    if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", path.startsWith("/logo-") ? "public, max-age=31536000, immutable" : "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
+    // A script named by its version never changes, so the phone keeps it rather than asking again each time
+    if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", path.startsWith("/logo-") || (/\.js$/.test(path) && url.searchParams.get("v")) ? "public, max-age=31536000, immutable" : "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
     const lacks = ["APP_PASSCODE", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"].filter(k => !env[k]);
     if (lacks.length) return html(page("Setup", `<h1>Not set up yet</h1><p>These are missing from GitHub: ${lacks.join(", ")}.</p>`), 503);
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("origin") !== url.origin) return json({ error: "Wrong origin" }, 403);
@@ -134,7 +135,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
+      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path.startsWith("/api/")) {
         try { return await api(req, env, url); }

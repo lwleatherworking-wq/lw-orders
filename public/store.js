@@ -1,3 +1,5 @@
+// The fonts load alongside the page rather than holding it up
+try{document.getElementById("fonts").media="all"}catch(_){}
 "use strict";
 /* Connects the app to its own online service: orders, Shopify, sales and file saving.
    Loaded before app.js, which asks for each part through claude.use(...). */

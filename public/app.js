@@ -12,8 +12,10 @@ const gbp0=v=>{v=isFinite(v)?v:0;return "£"+(Math.abs(v%1)<.005?v.toFixed(0):v.
 const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const today=()=>new Date().toISOString().slice(0,10);
 const addDays=d=>{const t=new Date();t.setDate(t.getDate()+d);return t.toISOString().slice(0,10)};
-const fmtDate=s=>s?new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short",year:"numeric"}):"—";
-const fmtShort=s=>s?new Date(s+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"}):"—";
+// Date formats are made once: making one each time was the slowest part of the History tab
+const DF_LONG=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short",year:"numeric"}),DF_SHORT=new Intl.DateTimeFormat("en-GB",{day:"numeric",month:"short"});
+const fmtDate=s=>{if(!s)return "—";const d=new Date(s+"T12:00");return isNaN(d)?"Invalid Date":DF_LONG.format(d)};
+const fmtShort=s=>{if(!s)return "—";const d=new Date(s+"T12:00");return isNaN(d)?"Invalid Date":DF_SHORT.format(d)};
 const daysUntil=s=>s?Math.round((new Date(s+"T12:00")-new Date(today()+"T12:00"))/864e5):null;
 
 /* ---------- data ---------- */
@@ -39,21 +41,18 @@ function nextNum(){return "#"+(Math.max((db.sync&&db.sync.maxShopify)||0,0,...db
    One document per order plus one for settings. A copy also stays in this browser as a safety net. */
 const FR={v:document.documentElement.dataset.v||"",next:"",show:false,at:Date.now(),seen:0,touch:Date.now(),hold:0,going:false};   // new versions of the app
 const P={store:null,col:null,uid:null,written:new Map(),timer:null,busy:false,again:false,mode:"loading",err:null};
-function stable(v){if(Array.isArray(v))return "["+v.map(stable).join(",")+"]";
-  if(v&&typeof v==="object")return "{"+Object.keys(v).sort().filter(k=>v[k]!==undefined).map(k=>JSON.stringify(k)+":"+stable(v[k])).join(",")+"}";
-  return JSON.stringify(v===undefined?null:v)}
 const docKey=o=>"o_"+String(o.id).replace(/[^A-Za-z0-9_\-.~:@+]/g,"");
 const metaBody=()=>({settings:db.settings,sync:db.sync,lastBackup:db.lastBackup||null,app:"lw-orders",v:1});
 function localSave(){try{localStorage.setItem(KEY_LOCAL,JSON.stringify(db))}catch(_){}}
-function save(){if(!db)return;localSave();clearTimeout(P.timer);P.timer=setTimeout(flush,700)}
-function saveNow(){if(!db)return;localSave();clearTimeout(P.timer);flush()}
+function save(){if(!db||P.mode==="loading")return;localSave();clearTimeout(P.timer);P.timer=setTimeout(flush,700)}
+function saveNow(){if(!db||P.mode==="loading")return;localSave();clearTimeout(P.timer);flush()}
 async function flush(){
   if(!P.col||!db)return;
   if(P.busy){P.again=true;return}
   P.busy=true;
   try{
     const want=new Map([["meta",metaBody()]]);db.orders.forEach(o=>want.set(docKey(o),o));
-    for(const [k,v] of want){const j=stable(v);if(P.written.get(k)!==j){await P.col.doc(k).set(JSON.parse(JSON.stringify(v)));P.written.set(k,j)}}
+    for(const [k,v] of want){const j=JSON.stringify(v);if(P.written.get(k)!==j){await P.col.doc(k).set(JSON.parse(JSON.stringify(v)));P.written.set(k,j)}}
     for(const k of [...P.written.keys()])if(!want.has(k)){await P.col.doc(k).delete();P.written.delete(k)}
     if(P.err){P.err=null;renderNav()}
   }catch(e){
@@ -68,6 +67,8 @@ function fromDocs(docs){
   if(meta){d.settings=structuredClone(meta.settings||{});d.sync=structuredClone(meta.sync||{});d.lastBackup=meta.lastBackup||null}
   return {d,hasData:!!meta||d.orders.length>0};
 }
+for(const t of ["click","input","change","submit","keydown"])document.addEventListener(t,e=>{if(P.mode!=="loading"||!db||e.target.closest?.("#toast"))return;
+  e.preventDefault();e.stopImmediatePropagation();if(t==="click")toast("Just a moment, getting your latest orders…")},true);
 async function startStore(){
   const dbCap=await claude.use("db"),user=await claude.use("user");
   const uid=user?await user.id():null;
@@ -79,10 +80,13 @@ async function startStore(){
     normalise();render();openLink(true);return;
   }
   P.store=dbCap;P.uid=uid;P.col=dbCap.collection("data/users/"+uid);
+  // Show this device's copy straight away while the online one comes in; taps wait for that (a second or so)
+  if(!linkId&&!linkPage){let early=null;try{early=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}
+    if(early&&Array.isArray(early.orders)&&early.orders.length){db=early;try{normalise();render()}catch(e){console.error(e)}}}
   let snap;
   try{snap=await P.col.get()}catch(e){P.mode="local";P.err=e&&e.code;try{db=JSON.parse(localStorage.getItem(KEY_LOCAL)||"null")}catch(_){}if(!db||!Array.isArray(db.orders))db=emptyDb();normalise();render();openLink(true);return}
   const {d,hasData}=fromDocs(snap.docs);
-  snap.docs.forEach(x=>P.written.set(x.id,stable(x.data())));
+  snap.docs.forEach(x=>P.written.set(x.id,JSON.stringify(x.data())));
   if(hasData){db=d}
   else{
     // First time online: start from this browser's copy if there is one, otherwise empty
@@ -102,10 +106,10 @@ async function startStore(){
         return;
       }
       const body=ch.doc.data();if(!body)return;
-      const j=stable(body);
+      const j=JSON.stringify(body);
       if(P.written.get(id)===j)return;                       // our own write coming back
       const local=id==="meta"?metaBody():db.orders.find(o=>docKey(o)===id);
-      if(local&&P.written.has(id)&&stable(local)!==P.written.get(id))return; // unsaved local edit wins; it is about to be written
+      if(local&&P.written.has(id)&&JSON.stringify(local)!==P.written.get(id))return; // unsaved local edit wins; it is about to be written
       P.written.set(id,j);changed=true;
       if(id==="meta"){db.settings={...structuredClone(DEFAULT_SETTINGS),...structuredClone(body.settings||{})};db.sync={...db.sync,...structuredClone(body.sync||{})};db.lastBackup=body.lastBackup||null}
       else if(id.startsWith("o_")&&body.id){const i=db.orders.findIndex(o=>o.id===body.id);if(i>=0)db.orders[i]=structuredClone(body);else db.orders.push(structuredClone(body))}
@@ -544,7 +548,7 @@ function renderInfo(o,t){
     <label class="check" style="margin:12px 0;text-transform:none;letter-spacing:0;font-size:.9rem;color:var(--ink)"><input type="checkbox" id="f-balancePaid" data-f="balancePaid" ${o.balancePaid?"checked":""}> Paid in full</label>
     <div class="money-list" id="moneyList">${moneyList(o)}</div>`)}
   ${o.shopify?D("order","Quantity and dates",orderFields(o)):""}
-  ${D("log","Activity",`<ul class="log">${o.log.map(l=>`<li><time>${new Date(l.t).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
+  ${D("log","Activity",`<ul class="log">${o.log.map(l=>`<li><time>${DF_SHORT.format(new Date(l.t))}</time><span>${esc(l.text)}</span></li>`).join("")}</ul>
     <div class="lognote"><input type="text" id="logNote" aria-label="Add a note" placeholder="Add a note, e.g. sent photos"><button class="btn small" data-act="addNote">Add</button></div>`)}
   ${D("del","Delete order",`<p class="hint" style="margin:0 0 10px">You can put it back from Settings for 30 days. Use Cancelled instead if you want to keep a record.${o.shopify?" It won't be imported from Shopify again.":""}</p>
     <button class="btn danger" data-act="delete" id="delBtn">Delete ${o.num}</button>`)}
