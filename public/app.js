@@ -302,10 +302,10 @@ function renderActive(){
   ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
    `<div class="empty"><b>${list.length?"Nothing at this stage":"No open orders"}</b>${list.length?"Pick another filter.":db.orders.length?"Start one with <strong>+ New order</strong> when a customer gets in touch.":"Bring your orders across from the desktop app in Settings, or start with <strong>+ New order</strong>.<div style=\"margin-top:12px\"><button class=\"btn\" data-act=\"nav\" data-page=\"setup\">Open Settings</button></div>"}</div>`}`;
 }
-// The shop's picture of the first item that has one, or else the first photo you added
+// The shop's picture of the first item that has one, or else the first photo you added, or else its template's drawing
 function rowPic(o){
   const i=((o.shopify&&o.shopify.items)||[]).find(x=>picOk(x.img)),p=i?null:phShown(o.id)[0];
-  return i?`<img alt="" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:"";
+  return i?`<img alt="" src="${esc(picAt(i.img,200))}">`:p?`<img alt="" src="${phSrc(p.thumb)}">`:lwLib.pic(o);
 }
 function orderRow(o){
   const t=totals(o),d=dueInfo(o),addr=String(o.customer.address||"").trim();
@@ -2013,6 +2013,7 @@ function act(a,b){
     case "libAdd":lwLib.add();break;
     case "libOpen":lwLib.open(b.dataset.id,b.dataset.ord);break;
     case "libOwn":lwLib.openOwn(b.dataset.ord,b.dataset.w,+b.dataset.j);break;
+    case "libDraw":lwLib.addDraw(b.dataset.ord,b.dataset.w,+b.dataset.j);break;
     case "libUse":lwLib.use(b.dataset.id,b.dataset.ord,b);break;
     case "libBack":lwLib.put(b.dataset.id);break;
     case "lbCancel":lbClose();break;
@@ -2096,7 +2097,7 @@ function phDraw(id){document.querySelectorAll("[data-photos]").forEach(el=>{if(e
   document.querySelectorAll("[data-thumb]").forEach(el=>{const o=el.dataset.thumb===id&&db.orders.find(x=>x.id===id);if(o)el.innerHTML=rowPic(o)})}
 async function phNeed(){
   if(!window.lwKeep||P.mode!=="online"||PH.busy)return;
-  const ids=[...new Set([...document.querySelectorAll("[data-photos],[data-thumb]")].filter(e=>e.dataset.photos||!e.firstChild).map(e=>e.dataset.photos||e.dataset.thumb))].filter(id=>Date.now()-(PH.at.get(id)||0)>60000).slice(0,100);
+  const ids=[...new Set([...document.querySelectorAll("[data-photos],[data-thumb]")].filter(e=>e.dataset.photos||!e.querySelector("img")).map(e=>e.dataset.photos||e.dataset.thumb))].filter(id=>Date.now()-(PH.at.get(id)||0)>60000).slice(0,100);
   if(!ids.length)return;PH.busy=true;const now=Date.now();ids.forEach(id=>PH.at.set(id,now));
   try{const r=await lwKeep.photos(ids),got=new Map(ids.map(id=>[id,[]]));
     r.photos.forEach(p=>got.get(p.ord).push(p));

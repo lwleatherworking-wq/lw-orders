@@ -16,15 +16,24 @@ const lwLib=(()=>{
 
   /* ---- reading a file ---- */
   const startOn=data=>{const on=new Set(data.layers.filter(l=>!/scan|image|tool/i.test(l.type)).map(l=>l.index));if(!on.size)data.layers.forEach(l=>on.add(l.index));return on};
+  // Drops points that sit within tol of the line between their neighbours
+  function thin(p,tol){
+    if(!tol||p.length<4)return p;const keep=new Set([0,p.length-1]),todo=[[0,p.length-1]];
+    while(todo.length){const[a,b]=todo.pop(),A=p[a],dx=p[b][0]-A[0],dy=p[b][1]-A[1],L=dx*dx+dy*dy;let far=tol,at=-1;
+      for(let i=a+1;i<b;i++){const t=L?Math.max(0,Math.min(1,((p[i][0]-A[0])*dx+(p[i][1]-A[1])*dy)/L)):0,e=Math.hypot(p[i][0]-A[0]-t*dx,p[i][1]-A[1]-t*dy);if(e>far){far=e;at=i}}
+      if(at>0){keep.add(at);todo.push([a,at],[at,b])}}
+    return p.filter((_,i)=>keep.has(i))}
   // A small drawing to recognise it by: the pieces first, then stitching and the rest while there's room
   function look(data){
     const on=startOn(data),pieces=LB.pieces(data,on).pieces,ft=LB.rows(pieces,"rect").reduce((a,r)=>a+r.L*r.W*r.no,0)/SQCM,all=data.shapes.filter(s=>on.has(s.layer)&&s.pts.length>1);
     if(!all.length)return{ft:0,pcs:0,prev:null};
     const bb=LB.bbox(all.flatMap(s=>s.pts)),w=bb[2]-bb[0],h=bb[3]-bb[1];if(!(w>0&&h>0))return{ft,pcs:pieces.length,prev:null};
-    const f=1000/Math.max(w,h),path=(p,z)=>{const q=[];p.forEach(a=>{const s=Math.round((a[0]-bb[0])*f)+" "+Math.round((bb[3]-a[1])*f);if(s!==q[q.length-1])q.push(s)});return q.length>1?"M"+q.join("L")+(z?"Z":""):""};
+    const f=1000/Math.max(w,h),path=(p,z)=>{const q=[];thin(p.map(a=>[(a[0]-bb[0])*f,(bb[3]-a[1])*f]),tol).forEach(a=>{const s=Math.round(a[0])+" "+Math.round(a[1]);if(s!==q[q.length-1])q.push(s)});return q.length>1?"M"+q.join("L")+(z?"Z":""):""};
+    // Very detailed outlines are drawn with fewer points, so every piece fits instead of being left out
+    let tol=0;for(const t of[0,1,2,4,8,16]){tol=t;if(pieces.reduce((a,p)=>a+path(p.pts,1).length,0)<12000)break}
     let d="";for(const s of [...pieces.map(p=>path(p.pts,1)),...all.map(s=>path(s.pts,s.closed)).sort((a,b)=>b.length-a.length)])if(d.length+s.length<13500&&!d.includes(s))d+=s;
     return{ft,pcs:pieces.length,prev:{w:Math.ceil(w*f),h:Math.ceil(h*f),d}}}
-  const draw=t=>t.info.prev?`<svg viewBox="-12 -12 ${t.info.prev.w+24} ${t.info.prev.h+24}" aria-hidden="true"><path d="${esc(t.info.prev.d)}"/></svg>`:`<b>${esc((t.file.split(".").pop()||"").toUpperCase())}</b>`;
+  const draw=t=>t.info.prev&&t.info.prev.d?`<svg viewBox="-12 -12 ${t.info.prev.w+24} ${t.info.prev.h+24}" aria-hidden="true"><path d="${esc(t.info.prev.d)}"/></svg>`:`<b>${esc((t.file.split(".").pop()||"").toUpperCase())}</b>`;
   const about=t=>[t.info.ft?fmtFt(t.info.ft):"",t.info.pcs?plural(t.info.pcs,"piece"):""].filter(Boolean).join(" · ")||t.file;
 
   /* ---- SKUs you sell: from the shop's stock list, plus any seen on orders ---- */
@@ -227,12 +236,26 @@ const lwLib=(()=>{
     if(!rows&&!err)return[];   // wait for the uploaded ones: they come first
     const L=ownOf(o.costing);if(!L.length||!((o.shopify&&o.shopify.items)||[]).length)return where==="0"||where==="main"?L:[];
     const B=bareLines(o);return(where==="main"?B.length:where==="rest"?B.length>1:B.length===1&&B[0]===+where)?L:[]}
+  // Files imported before drawings were kept: pick the file again and only its drawing is added, the leather isn't touched
+  const drawIn=document.createElement("input");drawIn.type="file";drawIn.hidden=true;drawIn.id="libDraw";document.body.append(drawIn);let drawTo=null;
+  const addDraw=(ord,w,j)=>{drawTo={ord,w,j};drawIn.click()};
+  drawIn.addEventListener("change",async()=>{
+    const f=drawIn.files[0],T=drawTo;drawIn.value="";drawTo=null;if(!f||!T)return;
+    try{if(!LBF.test(f.name))throw new Error("Choose the LightBurn file (.lbrn or .lbrn2).");
+      const prev=(await readFile(f)).prev;if(!prev||!prev.d)throw new Error("Couldn't find anything to draw in that file.");
+      const o=db.orders.find(x=>x.id===T.ord)||cur(),c=o&&(T.w[0]==="x"?((o.extras||[])[+T.w.slice(1)]||{}).costing:o.costing);if(!c)return;
+      const k=(c.prevs||[]).length;if(T.j<k)c.prevs[T.j].prev=prev;else c.prev=prev;
+      saveNow();render();if(D)paint();toast("Drawing added")}catch(e){toast(e.message)}});
+  const drawBtn=(t,o,w,j)=>t.info.prev&&t.info.prev.d?"":`<button class="btn small" data-act="libDraw" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}">Add drawing</button>`;
+  // For an order with no photo: the drawing from its costing, the same one the phone's widget shows
+  function pic(o){const ok=p=>p&&p.d,of=c=>{if(!c)return null;const t=(c.libs||[]).map(byId).find(t=>t&&ok(t.info.prev));return[c.prev,...(c.prevs||[]).map(x=>x.prev).reverse(),t&&t.info.prev].find(ok)};
+    const p=[o.costing,...(o.extras||[]).map(x=>x.costing)].map(of).find(ok);return p?draw({info:{prev:p}}):""}
   const ownAttr=(o,w,j)=>`data-act="libOwn" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
   const ownChip=(o,w)=>ownAt(o,w).map((t,j)=>`<button class="tplc" ${ownAttr(o,w,j)}>Template: ${esc(t.name)}</button>`).join("");
-  function ownBox(o,w){const L=ownAt(o,w);return L.length?`<div class="libhit"><b>${L.length>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span></div>`).join("")}</div>`:""}
+  function ownBox(o,w){const L=ownAt(o,w);return L.length?`<div class="libhit"><b>${L.length>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)}</div>`).join("")}</div>`:""}
   function ownView(){const o=db.orders.find(x=>x.id===D.ord)||cur(),t=o&&ownAt(o,D.own)[D.j];if(!t)return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">Template</h2><button class="x" data-lib="close" aria-label="Close">×</button></div><p class="hint">This import is no longer on the order.</p></div>`;
     return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
-      <div class="lb-prev libbig">${draw(t)}</div><p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
+      <div class="lb-prev libbig">${draw(t)}</div>${drawBtn(t,o,D.own,D.j)?`<p class="hint">This was imported before drawings were kept. Pick the file again to add its drawing. The leather on the costing won't change.</p>${drawBtn(t,o,D.own,D.j)}`:""}<p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
       <div class="lb-foot libfoot"><button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
   async function use(id,ord,b){
     const t=byId(id),o=db.orders.find(x=>x.id===ord);if(!t||!o)return;if(b)b.disabled=true;
@@ -244,5 +267,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{pic,addDraw,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();

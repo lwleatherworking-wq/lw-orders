@@ -61,7 +61,9 @@ test("an order with no picture shows its template's outline", async () => { cons
   await put("o_a", { id: "a", num: "#1", status: "enquiry", item: "Case", customer: {}, costing: { prev: P } });
   await put("o_b", { id: "b", num: "#2", status: "enquiry", item: "Wallet", customer: {}, costing: { libs: ["labc1234"] } });
   await put("o_c", { id: "c", num: "#3", status: "enquiry", item: "Belt", customer: {}, costing: { prev: { w: 5, h: 5, d: "<script>" } } });
+  await put("o_d", { id: "d", num: "#4", status: "enquiry", item: "Bag", customer: {}, costing: { prevs: [{ file: "x", prev: P }] } });
+  await put("o_f", { id: "f", num: "#5", status: "enquiry", item: "Tag", customer: {}, costing: {}, extras: [{ costing: { prev: P } }] });
   await e.DB.prepare("CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, name TEXT, file TEXT, size INTEGER, info TEXT, at INTEGER, gone INTEGER DEFAULT 0)").run();
   await e.DB.prepare("INSERT INTO library (id, name, file, size, info, at, gone) VALUES ('labc1234','W','w.lbrn2',1,?,1,0)").bind(JSON.stringify({ skus: [], prev: { w: 7, h: 8, d: "M0 0L7 8" } })).run();
   const r = Object.fromEntries((await go("/api/glance")).j.orders.map(o => [o.id, o.outline]));
-  assert.deepEqual(r, { a: P, b: { w: 7, h: 8, d: "M0 0L7 8" }, c: undefined }); });
+  assert.deepEqual(r, { a: P, b: { w: 7, h: 8, d: "M0 0L7 8" }, c: undefined, d: P, f: P }); });
