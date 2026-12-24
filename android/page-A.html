@@ -1597,7 +1597,7 @@ paint();
 return{host,load,libCount(k,miss){if(k!=null)$('libn').textContent=(k?k+' template'+(k==1?'':'s'):'Files you already cut from, linked to their SKUs')+(miss?' · '+miss+' product'+(miss==1?'':'s')+' missing one':'')},now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start'){if(!sel)return false;sel='';list();return true}tab='start';paint();window.scrollTo(0,0);return true}};
 }
 let it=null;
-window.lwTemplates={open(){if(!it){it=make();it.host.append(lwLib.el)}it.load();lwLib.panel();lwLib.load();lwLib.shop();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
+window.lwTemplates={ready(){if(!it){it=make();it.host.append(lwLib.el)}},open(){this.ready();it.load();lwLib.panel();lwLib.load();lwLib.shop();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
  now:()=>it&&it.now(),from:s=>(it||=make()).from(s),label:x=>{(it||=make()).label(x)},libCount:(k,m)=>it&&it.libCount(k,m)};
 })();
 </script>
