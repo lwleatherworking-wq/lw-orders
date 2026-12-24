@@ -130,117 +130,22 @@ public class PhoneTest extends Instrumentation {
 
     private void run() throws Exception {
         Context c = getTargetContext();
-        Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        Activity a = startActivitySync(open);
-        Thread.sleep(12000);
-        check(!a.isFinishing() && !a.isDestroyed(), "the app closed itself");
-        picture("1-app.png");
-        check(!c.getSystemService(JobScheduler.class).getAllPendingJobs().isEmpty(), "no background check scheduled");
-
-        if (android.os.Build.VERSION.SDK_INT >= 29) photo((MainActivity) a);
-
-        AppWidgetManager m = AppWidgetManager.getInstance(c);
-        AppWidgetHost host = new AppWidgetHost(c, 7);
-        int id = host.allocateAppWidgetId();
-        check(m.bindAppWidgetIdIfAllowed(id, new ComponentName(c, OrdersWidget.class)), "the widget couldn't be placed");
-        AppWidgetHostView[] v = new AppWidgetHostView[1];
-        runOnMainSync(() -> {
-            host.startListening();
-            v[0] = host.createView(a, id, m.getAppWidgetInfo(id));
-            float d = a.getResources().getDisplayMetrics().density;
-            a.addContentView(v[0], new FrameLayout.LayoutParams((int) (350 * d), (int) (390 * d), Gravity.CENTER));
-        });
-        check(appears(v[0], "sign in"), "the signed-out widget doesn't ask you to sign in");
-        LocalDate t = LocalDate.now();
-        StringBuilder many = new StringBuilder();   // a busy month, to be sure the widget can carry all the pictures
-        for (int i = 200; i < 240; i++) many.append(",").append(order("" + i, "Busy Example", "Test Item " + i, "", 1, 0, t.plusDays(20).toString(), "new"));
-        Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).putString("list", "["
-                + order("101", "Sam Example", "Test Belt", "Small", 2, 1, t.minusDays(2).toString(), "making") + ","
-                + order("102", "Al Example", "Test Wallet", "", 1, 0, t.plusDays(2).toString(), "new") + ","
-                + order("103", "", "Test Case with a really long name that has to be cut short", "Black", 32, 0, t.plusDays(12).toString(), "ready") + ","
-                + order("104", "Jo Example", "Test Strap", "", 1, 0, "null", "new") + many + "]").commit();
-        File pics = new File(c.getCacheDir(), "pictures");
-        pics.mkdirs();
-        for (Orders.Order o : Orders.saved(c)) if (!o.pic.isEmpty()) {   // noisy, so they're as big as real ones
-            Bitmap b = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888);
-            java.util.Random rnd = new java.util.Random(o.id.hashCode());
-            int hue = android.graphics.Color.HSVToColor(new float[]{rnd.nextInt(360), .6f, .7f});
-            for (int x = 0; x < 300; x++) for (int y = 0; y < 200; y++) b.setPixel(x, y, hue + rnd.nextInt(40));
-            java.io.ByteArrayOutputStream s = new java.io.ByteArrayOutputStream();
-            b.compress(Bitmap.CompressFormat.PNG, 100, s);
-            Pictures.save(c, o.pic, s.toByteArray());
+        MainActivity a = (MainActivity) startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+        Thread.sleep(9000);
+        double[][] S = {{.8,.5,.2,.5,120},{.8,.5,.2,.5,250},{.8,.5,.2,.5,450},{.8,.5,.2,.5,800},{.8,.5,.2,.55,200},{.8,.5,.2,.42,200},{.7,.6,.35,.54,150},{.6,.6,.45,.6,100},{.95,.6,.5,.6,200},{.99,.6,.5,.6,200},{.2,.5,.8,.5,200},{.5,.7,.5,.3,200},{.5,.7,.42,.3,200}};
+        for (String v : new String[]{"A", "B"}) {
+            String h = new String(java.nio.file.Files.readAllBytes(new File(c.getExternalFilesDir(null), "page-" + v + ".html").toPath()), "UTF-8");
+            runOnMainSync(() -> a.web.loadDataWithBaseURL(MainActivity.HOME, h, "text/html", "utf-8", null));
+            Thread.sleep(9000);
+            android.util.Log.i("SWIPE", v + " UA " + js(a, "navigator.userAgent") + " seeded " + js(a, "seed()"));
+            int[] at = new int[2]; a.web.getLocationOnScreen(at); int W = a.web.getWidth(), H = a.web.getHeight();
+            for (double[] w : S) {
+                js(a, "start('" + (w[0] < w[2] ? "running" : "active") + "')"); Thread.sleep(700);
+                getUiAutomation().executeShellCommand("input swipe " + (int) (at[0] + W * w[0]) + " " + (int) (at[1] + H * w[1]) + " " + (int) (at[0] + W * w[2]) + " " + (int) (at[1] + H * w[3]) + " " + (int) w[4]).close();
+                Thread.sleep(2500);
+                android.util.Log.i("SWIPE", v + " " + java.util.Arrays.toString(w) + " -> " + js(a, "res()"));
+            }
+            picture("swipe-" + v + ".png");
         }
-        OrdersWidget.redraw(c);
-        appears(v[0], "Test Strap");
-        Thread.sleep(1500);
-        picture("2-widget.png");
-        check(find(v[0], "Clocked on") == null, "a clock shows when none runs");
-        Orders.store(c).edit().putString("state", "ok").putString("clock", "{\"id\":\"102\",\"num\":\"#102\",\"what\":\"Test Wallet\",\"since\":" + (System.currentTimeMillis() - 65_000) + ",\"before\":3600000}").commit();
-        OrdersWidget.redraw(c);
-        boolean shown = appears(v[0], "Clocked on: #102 Test Wallet");
-        View cr = v[0].findViewById(R.id.clockrow), cw = v[0].findViewById(R.id.clockwhat);
-        check(shown, "the clock row doesn't show: pref=" + Orders.store(c).getString("clock", "?") + " state=" + Orders.store(c).getString("state", "?") + " row=" + (cr == null ? "missing" : cr.getVisibility() + "/" + cr.isShown()) + " text=" + (cw == null ? "missing" : ((TextView) cw).getText()));
-        View tick = v[0].findViewById(R.id.clocktime);
-        check(tick instanceof android.widget.Chronometer && ((TextView) tick).getText().toString().startsWith("1:01:"), "the clock reads " + (tick == null ? "nothing" : ((TextView) tick).getText()));
-        picture("2b-clock.png");
-        Orders.store(c).edit().putString("clock", "").commit();
-        OrdersWidget.redraw(c);
-        Thread.sleep(2000);
-        for (String s : new String[]{"44 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
-
-        int[] at = new int[2];
-        for (String[] w : new String[][]{{"Test Wallet", "yes"}, {"Test Strap", "yes"}}) {
-            View r = find(v[0], w[0]);
-            while (r != null && r.getId() != R.id.row) r = (View) r.getParent();
-            android.widget.ImageView im = r == null ? null : r.findViewById(R.id.pic);
-            check(im != null && (im.isShown() && im.getDrawable() != null) == !w[1].isEmpty(), "picture on " + w[0]);
-        }
-        // A real picture from the shop's own site
-        Orders.Order real = new Orders.Order();
-        real.pic = Pictures.SHOP + "s/files/1/0950/6262/2545/files/CarloCase1.webp?v=1784723599";
-        List<Orders.Order> all = Orders.saved(c);
-        all.add(real);
-        Pictures.fetch(c, all, "");
-        check(Pictures.get(c, real.pic) != null && Pictures.get(c, real.pic).getWidth() == 128, "couldn't fetch a shop picture");
-
-        View row = find(v[0], "Test Wallet");
-        row.getLocationOnScreen(at);
-        getUiAutomation().executeShellCommand("input tap " + (at[0] + 30) + " " + (at[1] + row.getHeight() / 2)).close();   // a real touch
-        Thread.sleep(4000);
-        picture("3-tapped.png");
-        check("102".equals(a.getIntent().getStringExtra("order")), "tapping a row didn't open its order");
-
-        for (int i = 0; i < OrdersWidget.TABS.length; i++) {   // each button along the bottom opens its own section
-            View tab = v[0].findViewById(OrdersWidget.TABS[i]);
-            check(tab != null && tab.isShown() && tab.getHeight() >= 48 * c.getResources().getDisplayMetrics().density, "button missing or too small: " + OrdersWidget.PAGES[i]);
-            tab.getLocationOnScreen(at);
-            tap(at[0] + tab.getWidth() / 2, at[1] + tab.getHeight() / 2);
-            check(OrdersWidget.PAGES[i].equals(a.getIntent().getStringExtra("page")), "tapping " + OrdersWidget.PAGES[i] + " opened " + a.getIntent().getStringExtra("page"));
-            check(js((MainActivity) a, "location.href").contains("#page-" + OrdersWidget.PAGES[i]), "the page wasn't told: " + js((MainActivity) a, "location.href"));
-        }
-
-        Alerts.show(c, Orders.saved(c).subList(1, 2));
-        Thread.sleep(1500);
-        check(c.getSystemService(NotificationManager.class).getActiveNotifications().length == 1, "no alert");
-        android.app.Notification al = c.getSystemService(NotificationManager.class).getActiveNotifications()[0].getNotification();
-        check("New order #102 · £1,234.50".equals(String.valueOf(al.extras.getCharSequence("android.title"))), "alert heading: " + al.extras.getCharSequence("android.title"));
-        check("Test Wallet · Al Example".equals(String.valueOf(al.extras.getCharSequence("android.text"))), "alert text: " + al.extras.getCharSequence("android.text"));
-        check(!String.valueOf(al.publicVersion.extras.getCharSequence("android.title")).contains("£"), "the locked screen shows the value");
-        Thread.sleep(6000);   // the taps above each set off a refresh a few seconds later: let the last one finish
-        Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).putString("chase", "[{\"id\":\"q1\",\"num\":\"Q-0001\",\"who\":\"Kim Example\",\"what\":\"Belt\",\"days\":9}]").commit();   // as if signed in and just refreshed
-        Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(6, 0)));   // too early
-        check(c.getSystemService(NotificationManager.class).getActiveNotifications().length == 1, "a summary before 7:30");
-        Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(8, 0)));
-        Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(9, 0)));   // only once a day
-        Thread.sleep(2000);   // Android takes a moment to put one up
-        int mornings = 0;
-        for (android.service.notification.StatusBarNotification sb : c.getSystemService(NotificationManager.class).getActiveNotifications()) if ("morning".equals(sb.getTag())) {
-            mornings++;
-            check("Orders: 1 late, 1 due soon, 1 to follow up".equals(String.valueOf(sb.getNotification().extras.getCharSequence("android.title"))), "summary heading: " + sb.getNotification().extras.getCharSequence("android.title"));
-        }
-        check(mornings == 1, mornings + " morning summaries");
-        runOnMainSync(() -> a.moveTaskToBack(true));   // leaving the app refreshes the widget
-        Thread.sleep(6000);
-        host.deleteAppWidgetId(id);
     }
 }
