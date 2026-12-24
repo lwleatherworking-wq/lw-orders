@@ -174,6 +174,16 @@ public class PhoneTest extends Instrumentation {
         appears(v[0], "Test Strap");
         Thread.sleep(1500);
         picture("2-widget.png");
+        check(find(v[0], "Clocked on") == null, "a clock shows when none runs");
+        Orders.store(c).edit().putString("state", "ok").putString("clock", "{\"id\":\"102\",\"num\":\"#102\",\"what\":\"Test Wallet\",\"since\":" + (System.currentTimeMillis() - 65_000) + ",\"before\":3600000}").commit();
+        OrdersWidget.redraw(c);
+        check(appears(v[0], "Clocked on: #102 Test Wallet"), "the clock row doesn't show");
+        View tick = v[0].findViewById(R.id.clocktime);
+        check(tick instanceof android.widget.Chronometer && ((TextView) tick).getText().toString().startsWith("1:01:"), "the clock reads " + (tick == null ? "nothing" : ((TextView) tick).getText()));
+        picture("2b-clock.png");
+        Orders.store(c).edit().putString("clock", "").commit();
+        OrdersWidget.redraw(c);
+        Thread.sleep(2000);
         for (String s : new String[]{"44 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
 
         int[] at = new int[2];

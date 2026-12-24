@@ -47,3 +47,7 @@ test("photos are cleared 30 days after they or their order were deleted", async 
 test("the widget gets your first photo for an order with no shop picture", async () => { const { go, put } = await start(); globalThis.fetch = async () => new Response("no", { status: 503 });
   await put("o_a", { id: "a", num: "#1", status: "making", item: "Case", customer: {} }); await go("/api/photos", "POST", photo("photo-0001", "a")); await new Promise(r => setTimeout(r, 5)); await go("/api/photos", "POST", photo("photo-0002", "a", { thumb: JPG + "B" }));
   assert.equal((await go("/api/glance")).j.orders[0].pic, "photo:photo-0001"); assert.equal((await go("/api/photos/photo-0002?small")).j.jpeg, JPG + "B"); await go("/api/photos/photo-0001", "DELETE"); assert.equal((await go("/api/glance")).j.orders[0].pic, "photo:photo-0002"); });
+test("the widget is told which job is clocked on", async () => { const { go, put } = await start(); globalThis.fetch = async () => new Response("no", { status: 503 });
+  await put("o_a", { id: "a", num: "#1", status: "making", item: "Case", customer: {} }); assert.equal((await go("/api/glance")).j.clock, null);
+  await put("o_a", { id: "a", num: "#1", status: "making", item: "Case", customer: {}, clock: { run: 5000, s: [{ a: 0, b: 1000 }, { a: 2000, b: 2500 }] } });
+  assert.deepEqual((await go("/api/glance")).j.clock, { id: "a", num: "#1", what: "Case", since: 5000, before: 1500 }); });

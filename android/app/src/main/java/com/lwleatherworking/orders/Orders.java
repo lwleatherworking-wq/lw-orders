@@ -83,6 +83,8 @@ final class Orders {
                 for (int n; (n = in.read(b)) > 0; ) out.write(b, 0, n);
             }
             JSONArray list = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8)).getJSONArray("orders");
+            JSONObject all = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            p.edit().putString("clock", all.isNull("clock") ? "" : all.optJSONObject("clock") == null ? "" : all.getJSONObject("clock").toString()).apply();
             p.edit().putString("list", list.toString()).putString("state", "ok").putLong("at", System.currentTimeMillis()).apply();
 
             boolean first = !p.contains("seen");   // the first look only notes what's there

@@ -44,5 +44,11 @@ export async function glance(env) {
   // No shop picture: the first photo you added. The widget manages without if that can't be read
   const bare = orders.filter(o => !o.pic).map(o => o.id);
   if (bare.length) try { const p = await firstPhotos(env, bare); for (const o of orders) if (!o.pic && p.has(o.id)) o.pic = "photo:" + p.get(o.id); } catch (e) { console.error(e); }
-  return { live, orders: orders.map(({ item, extras, ...o }) => o) };
+  // The job you're clocked on to, for the widget's ticking clock
+  let clock = null;
+  try {
+    const c = await env.DB.prepare("SELECT json_extract(body,'$.id') AS id, json_extract(body,'$.num') AS num, json_extract(body,'$.item') AS item, json_extract(body,'$.clock') AS clock FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.clock.run') IS NOT NULL LIMIT 1").first();
+    if (c) { const k = JSON.parse(c.clock || "{}"); clock = { id: c.id, num: c.num || "", what: c.item || "", since: Number(k.run) || 0, before: list(k.s).reduce((a, x) => a + Math.max(0, (Number(x.b) || 0) - (Number(x.a) || 0)), 0) }; if (!clock.since) clock = null; }
+  } catch (e) { console.error(e); }
+  return { live, clock, orders: orders.map(({ item, extras, ...o }) => o) };
 }

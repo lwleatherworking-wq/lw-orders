@@ -50,7 +50,8 @@ public class OrdersWidget extends AppWidgetProvider {
             for (int i = 0; i < orders.size(); i++) rows.addItem(WidgetList.stableId(orders.get(i)), WidgetList.row(c, orders.get(i), i < PICS));
             v.setRemoteAdapter(R.id.list, rows.build());
         } else {
-            v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
+            clockRow(c, v);
+        v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
         }
         v.setEmptyView(R.id.list, R.id.empty);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
@@ -66,6 +67,23 @@ public class OrdersWidget extends AppWidgetProvider {
         v.setPendingIntentTemplate(R.id.list, PendingIntent.getActivity(c, 2, open, change | PendingIntent.FLAG_UPDATE_CURRENT));
         v.setOnClickPendingIntent(R.id.refresh, PendingIntent.getBroadcast(c, 3, new Intent(c, OrdersWidget.class).setAction(REFRESH), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         return v;
+    }
+
+    /** The job you're clocked on to, ticking by itself. Tapping it opens that order. */
+    static void clockRow(Context c, RemoteViews v) {
+        String s = Orders.store(c).getString("clock", "");
+        try {
+            org.json.JSONObject k = s.isEmpty() || Orders.store(c).getString("state", "").equals("signin") ? null : new org.json.JSONObject(s);
+            if (k == null || k.optLong("since") <= 0) { v.setViewVisibility(R.id.clockrow, View.GONE); v.setChronometer(R.id.clocktime, 0, null, false); return; }
+            long ran = System.currentTimeMillis() - k.getLong("since") + k.optLong("before");
+            v.setViewVisibility(R.id.clockrow, View.VISIBLE);
+            v.setTextViewText(R.id.clockwhat, "Clocked on: " + k.optString("num") + " " + k.optString("what"));
+            v.setChronometer(R.id.clocktime, android.os.SystemClock.elapsedRealtime() - Math.max(0, ran), null, true);
+            Intent i = new Intent(c, MainActivity.class).putExtra("order", k.optString("id")).setData(android.net.Uri.parse("lworders:clock")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            v.setOnClickPendingIntent(R.id.clockrow, PendingIntent.getActivity(c, 7, i, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        } catch (org.json.JSONException e) {
+            v.setViewVisibility(R.id.clockrow, View.GONE);
+        }
     }
 
     private static String when(long at) {

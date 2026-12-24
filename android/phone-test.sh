@@ -10,7 +10,7 @@ adb shell am instrument -w $P.test/$P.PhoneTest | tee result.txt
 mkdir -p pictures; adb pull /sdcard/Android/data/$P/files/. pictures/
 # The widget's picture (made-up orders) goes in the log too
 [ -f pictures/2-widget.png ] && python3 -c "import PIL" 2>/dev/null || pip install -q pillow --break-system-packages
-for f in 1b-choose 2-widget; do [ -f pictures/$f.png ] && python3 -c "
+for f in 1b-choose 2-widget 2b-clock; do [ -f pictures/$f.png ] && python3 -c "
 import base64,io
 from PIL import Image
 i=Image.open('pictures/$f.png').convert('RGB');i=i.resize((540,540*i.height//i.width));b=io.BytesIO();i.save(b,'JPEG',quality=70)
