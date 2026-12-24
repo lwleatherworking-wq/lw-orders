@@ -75,7 +75,7 @@ final class Orders {
             h.setInstanceFollowRedirects(false);
             h.setRequestProperty("Cookie", cookie);
             int code = h.getResponseCode();
-            if (code == 401) { p.edit().putString("state", "signin").putString("list", "[]").apply(); return fresh; }
+            if (code == 401) { p.edit().putString("state", "signin").putString("list", "[]").putString("clock", "").apply(); return fresh; }
             if (code != 200) { p.edit().putString("state", "late").apply(); return fresh; }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = h.getInputStream()) {

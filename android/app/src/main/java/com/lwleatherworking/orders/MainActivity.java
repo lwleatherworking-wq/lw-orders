@@ -211,7 +211,7 @@ public class MainActivity extends Activity {
         SharedPreferences p = Orders.store(this);
         if (!(in ? c : "").equals(p.getString("cookie", ""))) {
             p.edit().putString("cookie", in ? c : "").apply();
-            if (!in) p.edit().putString("list", "[]").apply();
+            if (!in) p.edit().putString("list", "[]").putString("clock", "").apply();
             updateWidget(0);
         }
         // Ask about alerts once you're in, not on the sign-in page. Android remembers the answer

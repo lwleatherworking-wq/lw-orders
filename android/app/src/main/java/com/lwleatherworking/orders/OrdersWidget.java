@@ -73,7 +73,7 @@ public class OrdersWidget extends AppWidgetProvider {
     static void clockRow(Context c, RemoteViews v) {
         String s = Orders.store(c).getString("clock", "");
         try {
-            org.json.JSONObject k = s.isEmpty() || Orders.store(c).getString("state", "").equals("signin") ? null : new org.json.JSONObject(s);
+            org.json.JSONObject k = s.isEmpty() ? null : new org.json.JSONObject(s);
             if (k == null || k.optLong("since") <= 0) { v.setViewVisibility(R.id.clockrow, View.GONE); v.setChronometer(R.id.clocktime, 0, null, false); return; }
             long ran = System.currentTimeMillis() - k.getLong("since") + k.optLong("before");
             v.setViewVisibility(R.id.clockrow, View.VISIBLE);
