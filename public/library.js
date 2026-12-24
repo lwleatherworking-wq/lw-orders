@@ -162,7 +162,7 @@ const lwLib=(()=>{
   function paint(){
     let box=document.getElementById("libModal");if(!D){if(box)box.remove();return}
     if(!box){box=document.createElement("div");box.id="libModal";box.className="lb-wrap";document.body.append(box)}
-    const y=box.firstElementChild?.scrollTop||0;box.innerHTML=D.view?viewer():editor();box.firstElementChild.scrollTop=y;if(D.list)D.list.forEach((_,i)=>skuPaint(i))}
+    const y=box.firstElementChild?.scrollTop||0;box.innerHTML=D.own?ownView():D.view?viewer():editor();box.firstElementChild.scrollTop=y;if(D.list)D.list.forEach((_,i)=>skuPaint(i))}
   function viewer(){
     const t=byId(D.view),o=D.ord&&db.orders.find(x=>x.id===D.ord);if(!t)return"";
     return `<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
@@ -192,7 +192,7 @@ const lwLib=(()=>{
     if(left.length){mine.list=left;mine.bad=[];mine.err=`${done?plural(done,"template")+" saved. ":""}${left.length>1?`${left.length} didn't save`:`${left[0].name} didn't save`}: ${why}`;if(D===mine)paint();return}
     D=mine.from||null;paint();toast(done>1?`${done} templates saved`:"Template saved")}
   document.addEventListener("click",async e=>{const b=e.target.closest("[data-lib]");if(!b||!D||D.busy)return;const a=b.dataset.lib,i=+b.dataset.i,d=D.list&&D.list[i];
-    if(a==="close")close();else if(a==="cancel")close(true);else if(a==="save")save();
+    if(a==="close")close();else if(a==="ownadd"){const o=db.orders.find(x=>x.id===D.ord)||cur(),S=o&&D.own[0]!=="x"?bareLines(o):[];choose(0,S.length===1&&o.shopify.items[S[0]].sku?[o.shopify.items[S[0]].sku]:null)}else if(a==="cancel")close(true);else if(a==="save")save();
     else if(a==="menu")drop(d.menu?-1:i);else if(a==="exp"){d.exp=d.exp===b.dataset.p?"":b.dataset.p;hits(i)}
     else if(a==="prod"){const S=b.dataset.s.split("\n"),K=S.map(key);if(b.getAttribute("aria-pressed")==="true")d.skus=d.skus.filter(x=>!K.includes(key(x)));else S.forEach(s=>{if(d.skus.length<200&&!d.skus.some(x=>key(x)===key(s)))d.skus.push(s)});d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
     else if(a==="sku"){b.dataset.s.split("\n").forEach(s=>{const j=d.skus.findIndex(x=>key(x)===key(s));if(j<0)d.skus.push(s);else if(a==="sku")d.skus.splice(j,1)});if(d.skus.length>200)d.skus.length=200;d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
@@ -217,6 +217,23 @@ const lwLib=(()=>{
   const chip=(sku,o)=>forSku(sku).map(t=>`<button class="tplc" data-act="libOpen" data-id="${t.id}" data-ord="${esc(o.id)}">Template: ${esc(t.name)}</button>`).join("");
   function banner(o,c){const L=forOrder(o);if(!L.length||!isActive(o))return"";
     return `<div class="libhit"><b>${L.length>1?"You have templates":"You have a template"} for this order</b>${L.map(x=>{const on=(c.libs||[]).includes(x.t.id);return `<div><button class="libpic" data-act="libOpen" data-id="${x.t.id}" data-ord="${esc(o.id)}" aria-label="See ${esc(x.t.name)}">${draw(x.t)}</button><span>${esc(x.t.name)}${x.qty>1?` × ${x.qty}`:""}<small>${esc(x.skus.join(", "))}${x.t.info.ft?` · ${fmtFt(x.t.info.ft)} each`:""}</small></span>${x.t.info.ft?`<button class="btn small ${on?"ghost":""}" data-act="libUse" data-id="${x.t.id}" data-ord="${esc(o.id)}">${on?"Use again":"Fill in the leather"}</button>`:""}</div>`}).join("")}</div>`}
+  /* A LightBurn file imported on an order's costing stands in as its template wherever there's no uploaded one.
+     where: "0", "1"… a line of the shop order; "rest" when it can't tell which of several lines; "main" the costing itself; "x0" an extra item */
+  function ownOf(c){if(!c||!(c.leather||[]).some(r=>n(r[1])*n(r[2])>0))return[];
+    return[...(c.prevs||[]),...(c.lbFile&&!c.lbTpl?[{file:c.lbFile,prev:c.prev}]:[])].map(x=>({name:x.file,file:x.file+".lbrn",info:{prev:x.prev||null}}))}
+  const bareLines=o=>((o.shopify&&o.shopify.items)||[]).map((x,i)=>forSku(x.sku).length?-1:i).filter(i=>i>=0);
+  function ownAt(o,where){
+    if(where[0]==="x")return ownOf(((o.extras||[])[+where.slice(1)]||{}).costing);
+    if(!rows&&!err)return[];   // wait for the uploaded ones: they come first
+    const L=ownOf(o.costing);if(!L.length||!((o.shopify&&o.shopify.items)||[]).length)return where==="0"||where==="main"?L:[];
+    const B=bareLines(o);return(where==="main"?B.length:where==="rest"?B.length>1:B.length===1&&B[0]===+where)?L:[]}
+  const ownAttr=(o,w,j)=>`data-act="libOwn" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
+  const ownChip=(o,w)=>ownAt(o,w).map((t,j)=>`<button class="tplc" ${ownAttr(o,w,j)}>Template: ${esc(t.name)}</button>`).join("");
+  function ownBox(o,w){const L=ownAt(o,w);return L.length?`<div class="libhit"><b>${L.length>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span></div>`).join("")}</div>`:""}
+  function ownView(){const o=db.orders.find(x=>x.id===D.ord)||cur(),t=o&&ownAt(o,D.own)[D.j];if(!t)return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">Template</h2><button class="x" data-lib="close" aria-label="Close">×</button></div><p class="hint">This import is no longer on the order.</p></div>`;
+    return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
+      <div class="lb-prev libbig">${draw(t)}</div><p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
+      <div class="lb-foot libfoot"><button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
   async function use(id,ord,b){
     const t=byId(id),o=db.orders.find(x=>x.id===ord);if(!t||!o)return;if(b)b.disabled=true;
     try{const data=LB.read(await(await lwLibrary.file(id)).text()),hit=forOrder(o).find(x=>x.t.id===id),pickd=TP&&TP.id===ord?TP.ci:-1;
@@ -227,5 +244,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();

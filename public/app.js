@@ -525,12 +525,12 @@ const tip=t=>`<details class="tip"><summary aria-label="What's this?">?</summary
 function makeCard(o){
   const sh=o.shopify,nid=String(sh.id).split("/").pop(),per=String(o.spec.personalisation||"").trim();
   return `<section class="card make"><div class="makehead"><h2>To make</h2><span>${etsyBtn(o)}<a class="extlink" href="https://admin.shopify.com/store/1vw01b-1r/orders/${encodeURIComponent(nid)}" target="_blank" rel="noopener">Open in Shopify ↗</a></span></div>
-    <ul class="made">${(sh.items||[]).map(li=>`<li>${picBtn(li.img,li.title)}<span><b>${li.qty>1?`${li.qty} × `:""}${esc(li.title)}</b>${li.variant?`<span class="var">${esc(li.variant)}</span>`:""}${li.sku?`<small>${esc(li.sku)}</small>`:""}${lwLib.chip(li.sku,o)}</span><span class="pr">${gbp(li.price)}</span></li>`).join("")}</ul>
+    <ul class="made">${(sh.items||[]).map((li,i)=>`<li>${picBtn(li.img,li.title)}<span><b>${li.qty>1?`${li.qty} × `:""}${esc(li.title)}</b>${li.variant?`<span class="var">${esc(li.variant)}</span>`:""}${li.sku?`<small>${esc(li.sku)}</small>`:""}${lwLib.chip(li.sku,o)}${lwLib.ownChip(o,String(i))}</span><span class="pr">${gbp(li.price)}</span></li>`).join("")}</ul>${lwLib.ownChip(o,"rest")}
     ${per?`<p class="per"><small>Personalisation</small>${esc(per)}</p>`:sh.receipt?`<p class="hint" style="margin:10px 0 0">Etsy doesn't pass on personalisation. If there is some, open the order on Etsy and type it in under Specification.</p>`:""}</section>`}
 function renderInfo(o,t){
   const F=foldInfo(o),D=(...a)=>fold(o,F,...a);
   return `<div class="two"><div class="stack">
-  ${o.shopify?makeCard(o):""}
+  ${o.shopify?makeCard(o):lwLib.ownBox(o,"0")}
   ${o.shopify?"":D("customer","Customer",custFields(o))+D("order","The order",orderFields(o))}
   ${D("notes","Notes",`<textarea id="f-notes" data-f="notes" aria-label="Notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea>`)}
   ${o.shopify?D("customer","Customer",custFields(o)):""}
@@ -613,7 +613,7 @@ function renderCosting(o){
   const cf=(k,l,step="any")=>`<div><label for="c-${k}">${l}</label><input type="number" id="c-${k}" data-c="${k}" step="${step}" min="0" value="${esc(c[k])}"></div>`;
   return `${pick}<div class="two costing"><div class="stack">
   <div class="multiplier"><label for="c-qty">Making</label><input type="number" id="c-qty" data-cq="1" min="1" step="1" value="${q}"><span class="hint">${makeTxt(q)}</span></div>
-  ${cfold(o,"c-lth","Leather","tLeather",true,`${T===o?lwLib.banner(o,c):""}<div class="fields" style="margin-bottom:12px"><div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" data-set1="lth" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div></div>
+  ${cfold(o,"c-lth","Leather","tLeather",true,`${T===o?lwLib.banner(o,c)+lwLib.ownBox(o,"main"):lwLib.ownBox(o,"x"+o.extras.indexOf(T))}<div class="fields" style="margin-bottom:12px"><div class="span2 lthpick"><label for="c-leatherId">Leather</label><div style="display:flex;gap:6px"><select id="c-leatherId" data-lsel="1" style="flex:1;min-width:0">${lthOpts(lthById(c.leatherId)?c.leatherId:"",hasLib?"Custom price":"No leathers saved yet")}</select><button class="btn ghost small" data-act="nav" data-page="settings" data-set1="lth" title="Add or edit your leathers and their prices">${hasLib?"Edit list":"Add leathers"}</button></div></div></div>
     <div class="row leather-line line-head lh${hasLib?" lib":""}" aria-hidden="true"><span>Piece</span>${hasLib?"<span>Leather</span>":""}<span>L cm</span><span>W cm</span><span>No.</span><span>£ / sq ft</span><span>Area</span><span></span></div>
     <div class="lines">${c.leather.map(L).join("")}</div><div class="add-row"><button class="add" data-act="addRow" data-list="leather">+ Add piece</button><button class="add" data-act="lbImport" title="Read the pieces from a LightBurn template (.lbrn or .lbrn2)">Import LightBurn file</button><button class="add" data-act="tplPick" title="Use a design from the Templates tab">Use a template</button></div>${c.lbFile?`<p class="hint" style="margin:6px 0 0">Pieces from ${c.lbTpl?"template":"LightBurn file"}: ${esc(c.lbFile)}</p>`:""}
     <div class="need" id="tNeed" aria-live="polite"></div>
@@ -1444,7 +1444,7 @@ function runItems(o){
   const sh=o.shopify&&o.shopify.items&&o.shopify.items.length?o.shopify.items:null;
   const out=sh?sh.map((li,i)=>({key:"i"+i,qty:li.qty,title:li.title,variant:li.variant,sku:li.sku,img:li.img,sub:[]}))
     :[{key:"i0",qty:Math.max(1,Math.round(n(o.qty))),title:o.item||"Untitled order",variant:"",sku:"",sub:[]}];
-  (o.extras||[]).filter(exOn).forEach((x,i)=>out.push({key:"x"+i,qty:exQ(x),title:x.desc||"Extra item",variant:"",sku:"",sub:specOf(x.spec)}));
+  (o.extras||[]).filter(exOn).forEach((x,i)=>out.push({key:"x"+i,own:"x"+o.extras.indexOf(x),qty:exQ(x),title:x.desc||"Extra item",variant:"",sku:"",sub:specOf(x.spec)}));
   return out;
 }
 // Every costed thing on the order: the main item, then any extras
@@ -1481,7 +1481,7 @@ function runLines(o,k){
 }
 function runBlock(o,k){
   const tk=o.ticks||{},h=(x="")=>`<h3><span>${RUN_LABEL[k]}</span>${x}</h3>`;
-  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span>${picBtn(i.img,i.title)}<span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}${lwLib.chip(i.sku,o)}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}</section>`;
+  if(k==="items")return `<section class="jb wide">${h()}${runItems(o).map(i=>`<div class="jitem"><span class="q">${i.qty} ×</span>${picBtn(i.img,i.title)}<span class="jt"><b>${esc(i.title)}</b>${i.variant?`<span class="var">${esc(i.variant)}</span>`:""}${i.sub.map(s=>`<small>${esc(s)}</small>`).join("")}${i.sku?`<small>SKU ${esc(i.sku)}</small>`:""}${lwLib.chip(i.sku,o)}${lwLib.ownChip(o,i.own||i.key.slice(1))}</span><button class="tick" data-act="runTick" data-id="${esc(o.id)}" data-k="${i.key}" aria-pressed="${!!tk[i.key]}" aria-label="Made: ${esc(i.title)}">✓</button></div>`).join("")}${lwLib.ownChip(o,"rest")}</section>`;
   if(k==="bench")return `<section class="jb wide">${h()}<textarea data-bench="${esc(o.id)}" aria-label="My workshop note for ${esc(o.num)}" placeholder="Anything to remember at the bench">${esc(o.benchNote||"")}</textarea></section>`;
   if(k==="stages"){const s=runStages(o);return s.length?`<section class="jb wide">${h()}<div class="jstages">${s.map(x=>`<button class="jstage" data-act="runTick" data-id="${esc(o.id)}" data-k="${esc("s:"+x.name)}" aria-pressed="${!!tk["s:"+x.name]}">${esc(x.name)}${x.mins?` · ${minTxt(x.mins)}`:""}</button>`).join("")}</div></section>`:""}
   if(k==="cut"){const c=runCut(o),L=c.rows.some(r=>r.leather);return c.rows.length?`<section class="jb wide">${h()}<table class="cut"><thead><tr><th>Piece</th>${L?"<th>Leather</th>":""}<th>Size</th><th>Cut</th></tr></thead><tbody>${c.rows.map(r=>`<tr><td>${esc(r.piece)}</td>${L?`<td>${esc(r.leather)}</td>`:""}<td>${r.size}</td><td><b>${r.no}</b></td></tr>`).join("")}</tbody></table><p class="muted" style="margin-top:6px">${esc(c.need.join("\n"))}</p></section>`:""}
@@ -1547,7 +1547,7 @@ function buildRunPdf(){
     d.text(R-8,y+19,o.due?`Due ${fmtDate(o.due)}`:"No due date",{font:"F2",size:10,color:INK,align:"right"});y+=34;
     const sec=(t,fn)=>{ensure(32);d.text(L,y+9,t,{font:"F2",size:8,color:MUTED});y+=12;fn();y+=5};
     c.fields.filter(x=>x[1]).forEach(([k])=>{
-      if(k==="items"){sec(RUN_LABEL[k],()=>runItems(o).forEach(it=>{ensure(18);d.stroke(L,y+1,10,10,INK,.8);para(`${it.qty} × ${it.title}`,{bold:true,size:10.5,in:18});[it.variant,...it.sub,it.sku&&`SKU ${it.sku}`,...lwLib.forSku(it.sku).map(t=>`Template: ${t.name} (${t.file})`)].filter(Boolean).forEach(s=>para(s,{in:18}))}));return}
+      if(k==="items"){sec(RUN_LABEL[k],()=>{runItems(o).forEach(it=>{ensure(18);d.stroke(L,y+1,10,10,INK,.8);para(`${it.qty} × ${it.title}`,{bold:true,size:10.5,in:18});[it.variant,...it.sub,it.sku&&`SKU ${it.sku}`,...lwLib.forSku(it.sku).map(t=>`Template: ${t.name} (${t.file})`),...lwLib.ownAt(o,it.own||it.key.slice(1)).map(t=>`Template: ${t.name}`)].filter(Boolean).forEach(s=>para(s,{in:18}))});lwLib.ownAt(o,"rest").forEach(t=>para(`Template: ${t.name}`,{in:18}))});return}
       if(k==="cut"){const q=runCut(o);if(q.rows.length)sec(RUN_LABEL[k],()=>{q.rows.forEach(r=>para(`${r.no} off   ${r.size}   ${r.piece}${r.leather?`  (${r.leather})`:""}`));q.need.forEach(s=>para(s,{size:9,color:MUTED}))});return}
       if(k==="stages"){const s=runLines(o,k);if(s.length)sec(RUN_LABEL[k],()=>{let x=L;ensure(16);s.forEach(t=>{const w=PDF.width(t,9.5,false)+28;if(x+w>R&&x>L){x=L;y+=16;ensure(16)}d.stroke(x,y+1,9,9,INK,.7);d.text(x+14,y+9,t,{size:9.5,color:INK});x+=w});y+=16});return}
       const s=runLines(o,k);if(!s.length)return;
@@ -2012,6 +2012,7 @@ function act(a,b){
     case "freshNow":freshGo(true);break;
     case "libAdd":lwLib.add();break;
     case "libOpen":lwLib.open(b.dataset.id,b.dataset.ord);break;
+    case "libOwn":lwLib.openOwn(b.dataset.ord,b.dataset.w,+b.dataset.j);break;
     case "libUse":lwLib.use(b.dataset.id,b.dataset.ord,b);break;
     case "libBack":lwLib.put(b.dataset.id);break;
     case "lbCancel":lbClose();break;
@@ -2415,6 +2416,8 @@ function lbApply(){
   const nr=rows.map((r,i)=>[`${P.file}${r.name?" · "+r.name:many?" · "+(r.ids.length>1?"pieces "+r.ids.join(", "):"piece "+r.ids[0]):""}${P.mode==="shape"?" (shape area)":""}`,r.L,r.W,r.no,rate,c.leatherId||""]);
   if(P.replace)c.leather=nr;else c.leather=c.leather.filter(r=>r[0]||n(r[1])*n(r[2])>0).concat(nr);
   c.libs=[...new Set([...(P.replace?[]:c.libs||[]),...(P.lib?[P.lib]:[])])];
+  // Files added on top of an earlier import: keep the earlier drawings too
+  c.prevs=P.replace?[]:[...(c.prevs||[]),...(c.lbFile&&!c.lbTpl?[{file:c.lbFile,prev:c.prev}]:[])].filter(x=>x.file!==P.file||P.tpl||P.lib).slice(-2);if(!c.prevs.length)delete c.prevs;
   c.lbFile=P.file;c.lbTpl=!!(P.tpl||P.lib);
   try{const pv=typeof lwLib!=="undefined"&&lwLib.look(P.data).prev;if(pv&&pv.d)c.prev=pv;else if(P.replace)delete c.prev}catch(_){}   // a small outline, for the widget when there's no photo
   addLog(o,`Leather pieces ${P.tpl||P.lib?"added from the template":"imported from LightBurn file"} ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
