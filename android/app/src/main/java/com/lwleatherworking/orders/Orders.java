@@ -24,6 +24,7 @@ import java.util.Set;
 final class Orders {
     static final class Order {
         String id, key, num, status, who, what, size, pic;
+        float outW, outH; String outD = "";   // a template outline, when there's no picture
         int qty, more;
         double total;   // what the customer paid, postage included. 0 if unknown
         LocalDate due;
@@ -49,6 +50,8 @@ final class Orders {
                 Order o = new Order();
                 o.id = j.optString("id"); o.key = j.optString("key"); o.num = j.optString("num"); o.status = j.optString("status");
                 o.who = j.optString("who"); o.what = j.optString("what"); o.size = j.optString("size"); o.pic = j.optString("pic");
+                org.json.JSONObject ol = j.optJSONObject("outline");
+                if (ol != null && ol.optString("d").matches("[MLZ0-9 .-]+")) { o.outW = (float) ol.optDouble("w"); o.outH = (float) ol.optDouble("h"); o.outD = ol.optString("d"); }
                 o.qty = j.optInt("qty", 1); o.more = j.optInt("more");
                 o.total = j.isNull("total") ? 0 : j.optDouble("total", 0);
                 String d = j.optString("due");

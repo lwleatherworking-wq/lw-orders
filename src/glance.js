@@ -44,6 +44,15 @@ export async function glance(env) {
   // No shop picture: the first photo you added. The widget manages without if that can't be read
   const bare = orders.filter(o => !o.pic).map(o => o.id);
   if (bare.length) try { const p = await firstPhotos(env, bare); for (const o of orders) if (!o.pic && p.has(o.id)) o.pic = "photo:" + p.get(o.id); } catch (e) { console.error(e); }
+  // Still nothing: the outline of the template you added to its costing
+  const plain = orders.filter(o => !o.pic).map(o => o.id), okPrev = p => p && p.w > 0 && p.h > 0 && typeof p.d === "string" && p.d.length <= 14000 && /^[MLZ\d .-]+$/.test(p.d);
+  if (plain.length) try {
+    const { results } = await env.DB.prepare("SELECT json_extract(body,'$.id') AS id, json_extract(body,'$.costing.prev') AS prev, json_extract(body,'$.costing.libs[0]') AS lib FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.id') IN (SELECT value FROM json_each(?))").bind(JSON.stringify(plain)).all();
+    const libs = [...new Set(results.filter(r => !r.prev && r.lib).map(r => r.lib))], fromLib = new Map();
+    if (libs.length) for (const l of (await env.DB.prepare("SELECT id, json_extract(info,'$.prev') AS prev FROM library WHERE gone = 0 AND id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(libs)).all()).results) fromLib.set(l.id, l.prev);
+    const by = new Map(results.map(r => [r.id, r]));
+    for (const o of orders) { const r = !o.pic && by.get(o.id); if (!r) continue; let p = null; try { p = JSON.parse(r.prev || fromLib.get(r.lib) || "null"); } catch {} if (okPrev(p)) o.outline = { w: p.w, h: p.h, d: p.d }; }
+  } catch (e) { console.error(e); }
   // The job you're clocked on to, for the widget's ticking clock
   let clock = null;
   try {

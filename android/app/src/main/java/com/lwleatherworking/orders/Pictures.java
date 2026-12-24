@@ -82,6 +82,40 @@ final class Pictures {
         }
     }
 
+    /** A template's outline, drawn small: for orders with no picture. Only straight lines, so it's quick. */
+    static Bitmap outline(Context c, Orders.Order o) {
+        if (o.outD.isEmpty() || !(o.outW > 0) || !(o.outH > 0)) return null;
+        try {
+            android.graphics.Path path = new android.graphics.Path();
+            String[] t = o.outD.replace("M", " M ").replace("L", " L ").replace("Z", " Z ").trim().split("\\s+");
+            char cmd = 'M';
+            for (int i = 0; i < t.length; ) {
+                String s = t[i];
+                if (s.equals("M") || s.equals("L")) { cmd = s.charAt(0); i++; continue; }
+                if (s.equals("Z")) { path.close(); i++; continue; }
+                if (i + 1 >= t.length) break;
+                float x = Float.parseFloat(s), y = Float.parseFloat(t[i + 1]);
+                if (cmd == 'M') { path.moveTo(x, y); cmd = 'L'; } else path.lineTo(x, y);
+                i += 2;
+            }
+            Bitmap b = Bitmap.createBitmap(SIDE, SIDE, Bitmap.Config.ARGB_8888);
+            Canvas v = new Canvas(b);
+            boolean night = (c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            v.drawColor(night ? 0xFF2A2E37 : 0xFFF1F1F1);
+            float pad = SIDE * 0.12f, k = (SIDE - 2 * pad) / Math.max(o.outW, o.outH);
+            v.translate(pad + (SIDE - 2 * pad - o.outW * k) / 2, pad + (SIDE - 2 * pad - o.outH * k) / 2);
+            v.scale(k, k);
+            Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.6f / k);
+            p.setColor(0xFFF05020);
+            v.drawPath(path, p);
+            return b;
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
     /** Cut to a square from the middle, as in the app. */
     static void save(Context c, String pic, byte[] data) throws IOException {
         Bitmap in = BitmapFactory.decodeByteArray(data, 0, data.length);

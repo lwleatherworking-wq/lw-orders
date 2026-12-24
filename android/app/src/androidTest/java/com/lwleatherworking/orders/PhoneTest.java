@@ -49,7 +49,7 @@ public class PhoneTest extends Instrumentation {
     }
 
     private static String order(String id, String who, String what, String size, int qty, int more, String due, String status) {
-        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + ",\"total\":1234.5,\"pic\":\"" + (id.equals("104") ? "" : "photo:test" + id) + "\"}";
+        return "{\"id\":\"" + id + "\",\"key\":\"" + id + "\",\"num\":\"#" + id + "\",\"status\":\"" + status + "\",\"due\":\"" + due + "\",\"who\":\"" + who + "\",\"qty\":" + qty + ",\"what\":\"" + what + "\",\"size\":\"" + size + "\",\"more\":" + more + ",\"total\":1234.5,\"pic\":\"" + (id.equals("104") ? "" : "photo:test" + id) + "\"" + (id.equals("104") ? ",\"outline\":{\"w\":100,\"h\":60,\"d\":\"M0 0L100 0L100 60L0 60Z M20 20L80 20\"}" : "") + "}";
     }
 
     @Override public void onStart() {
@@ -189,7 +189,7 @@ public class PhoneTest extends Instrumentation {
         for (String s : new String[]{"44 orders", "Updated", "Late", "2 days", "2 × Test Belt +1", "Sam Example", "In progress"}) check(find(v[0], s) != null, "the widget doesn't show: " + s);
 
         int[] at = new int[2];
-        for (String[] w : new String[][]{{"Test Wallet", "yes"}, {"Test Strap", ""}}) {
+        for (String[] w : new String[][]{{"Test Wallet", "yes"}, {"Test Strap", "yes"}}) {
             View r = find(v[0], w[0]);
             while (r != null && r.getId() != R.id.row) r = (View) r.getParent();
             android.widget.ImageView im = r == null ? null : r.findViewById(R.id.pic);

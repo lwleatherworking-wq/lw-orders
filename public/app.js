@@ -2412,6 +2412,7 @@ function lbApply(){
   if(P.replace)c.leather=nr;else c.leather=c.leather.filter(r=>r[0]||n(r[1])*n(r[2])>0).concat(nr);
   c.libs=[...new Set([...(P.replace?[]:c.libs||[]),...(P.lib?[P.lib]:[])])];
   c.lbFile=P.file;c.lbTpl=!!(P.tpl||P.lib);
+  try{const pv=typeof lwLib!=="undefined"&&lwLib.look(P.data).prev;if(pv&&pv.d)c.prev=pv;else if(P.replace)delete c.prev}catch(_){}   // a small outline, for the widget when there's no photo
   addLog(o,`Leather pieces ${P.tpl||P.lib?"added from the template":"imported from LightBurn file"} ${P.file} (${rows.reduce((a,r)=>a+r.no,0)} pieces)`);
   lbPending=null;lbRender();save();render();toast(P.tpl||P.lib?`Leather added to ${o.num}`:"Pieces imported from LightBurn")}
 // Closing without using it. A quote started just for this template goes too, so no empty ones are left behind

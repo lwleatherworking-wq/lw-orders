@@ -54,6 +54,7 @@ public class WidgetList extends RemoteViewsService {
             String stage = o.status.equals("making") ? " · In progress" : o.status.equals("ready") ? " · Ready" : o.status.equals("deposit") ? " · Deposit paid" : o.status.equals("enquiry") ? " · Enquiry" : "";
             v.setTextViewText(R.id.who, (o.who.isEmpty() ? "" : o.who + " · ") + o.num + stage);
             Bitmap pic = withPic ? Pictures.get(c, o.pic) : null;
+            if (pic == null && withPic) pic = Pictures.outline(c, o);
             if (pic != null) v.setImageViewBitmap(R.id.pic, pic);
             else v.setImageViewResource(R.id.pic, 0);   // clear it, never keep another order's picture
             v.setViewVisibility(R.id.pic, pic == null ? View.GONE : View.VISIBLE);

@@ -56,3 +56,12 @@ test("quotes with no answer for a week are listed for a follow-up", async () => 
   await q("a", { quoteIssued: d(9) }); await q("b", { quoteIssued: d(3) }); await q("c", { quoteIssued: d(20), chasedAt: d(2) }); await q("d", { quoteIssued: d(10), quoteValidUntil: d(1) });
   await q("e", { quoteIssued: d(8), status: "making" }); await q("f", {}); await q("g", { quoteIssued: d(30), chasedAt: d(12) });
   assert.deepEqual((await go("/api/glance")).j.chase, [{ id: "g", num: "Q-Qg", who: "Jo", what: "Case", days: 12 }, { id: "a", num: "Q-Qa", who: "Jo", what: "Case", days: 9 }]); });
+test("an order with no picture shows its template's outline", async () => { const { e, go, put } = await start(); globalThis.fetch = async () => new Response("no", { status: 503 });
+  const P = { w: 100, h: 50, d: "M0 0L100 0L100 50Z" };
+  await put("o_a", { id: "a", num: "#1", status: "enquiry", item: "Case", customer: {}, costing: { prev: P } });
+  await put("o_b", { id: "b", num: "#2", status: "enquiry", item: "Wallet", customer: {}, costing: { libs: ["labc1234"] } });
+  await put("o_c", { id: "c", num: "#3", status: "enquiry", item: "Belt", customer: {}, costing: { prev: { w: 5, h: 5, d: "<script>" } } });
+  await e.DB.prepare("CREATE TABLE IF NOT EXISTS library (id TEXT PRIMARY KEY, name TEXT, file TEXT, size INTEGER, info TEXT, at INTEGER, gone INTEGER DEFAULT 0)").run();
+  await e.DB.prepare("INSERT INTO library (id, name, file, size, info, at, gone) VALUES ('labc1234','W','w.lbrn2',1,?,1,0)").bind(JSON.stringify({ skus: [], prev: { w: 7, h: 8, d: "M0 0L7 8" } })).run();
+  const r = Object.fromEntries((await go("/api/glance")).j.orders.map(o => [o.id, o.outline]));
+  assert.deepEqual(r, { a: P, b: { w: 7, h: 8, d: "M0 0L7 8" }, c: undefined }); });
