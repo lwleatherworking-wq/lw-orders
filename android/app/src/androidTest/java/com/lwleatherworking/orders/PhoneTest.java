@@ -177,7 +177,9 @@ public class PhoneTest extends Instrumentation {
         check(find(v[0], "Clocked on") == null, "a clock shows when none runs");
         Orders.store(c).edit().putString("state", "ok").putString("clock", "{\"id\":\"102\",\"num\":\"#102\",\"what\":\"Test Wallet\",\"since\":" + (System.currentTimeMillis() - 65_000) + ",\"before\":3600000}").commit();
         OrdersWidget.redraw(c);
-        check(appears(v[0], "Clocked on: #102 Test Wallet"), "the clock row doesn't show");
+        boolean shown = appears(v[0], "Clocked on: #102 Test Wallet");
+        View cr = v[0].findViewById(R.id.clockrow), cw = v[0].findViewById(R.id.clockwhat);
+        check(shown, "the clock row doesn't show: pref=" + Orders.store(c).getString("clock", "?") + " state=" + Orders.store(c).getString("state", "?") + " row=" + (cr == null ? "missing" : cr.getVisibility() + "/" + cr.isShown()) + " text=" + (cw == null ? "missing" : ((TextView) cw).getText()));
         View tick = v[0].findViewById(R.id.clocktime);
         check(tick instanceof android.widget.Chronometer && ((TextView) tick).getText().toString().startsWith("1:01:"), "the clock reads " + (tick == null ? "nothing" : ((TextView) tick).getText()));
         picture("2b-clock.png");
