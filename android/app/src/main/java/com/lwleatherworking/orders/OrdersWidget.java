@@ -50,9 +50,9 @@ public class OrdersWidget extends AppWidgetProvider {
             for (int i = 0; i < orders.size(); i++) rows.addItem(WidgetList.stableId(orders.get(i)), WidgetList.row(c, orders.get(i), i < PICS));
             v.setRemoteAdapter(R.id.list, rows.build());
         } else {
-            clockRow(c, v);
-        v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
+            v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
         }
+        clockRow(c, v);
         v.setEmptyView(R.id.list, R.id.empty);
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent app = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
