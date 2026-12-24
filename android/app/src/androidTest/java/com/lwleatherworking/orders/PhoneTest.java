@@ -132,8 +132,8 @@ public class PhoneTest extends Instrumentation {
         Context c = getTargetContext();
         MainActivity a = (MainActivity) startActivitySync(new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         Thread.sleep(9000);
-        double[][] S = {{.8,.5,.2,.5,120},{.8,.5,.2,.5,250},{.8,.5,.2,.5,450},{.8,.5,.2,.5,800},{.8,.5,.2,.55,200},{.8,.5,.2,.42,200},{.7,.6,.35,.54,150},{.6,.6,.45,.6,100},{.95,.6,.5,.6,200},{.99,.6,.5,.6,200},{.2,.5,.8,.5,200},{.5,.7,.5,.3,200},{.5,.7,.42,.3,200}};
-        for (String v : new String[]{"A", "B"}) {
+        double[][] S = {{.8,.5,.2,.5,120},{.8,.5,.2,.5,450},{.8,.5,.2,.5,800},{.8,.5,.2,.42,200},{.8,.6,.4,.48,250},{.6,.6,.45,.6,100},{.2,.5,.8,.5,200},{.2,.5,.8,.5,800},{.3,.6,.7,.52,300},{.5,.7,.5,.3,200},{.5,.7,.42,.3,200},{.5,.75,.35,.45,500},{.88,.5,.4,.5,250},{.91,.5,.4,.5,250}};
+        for (String v : new String[]{"B", "A"}) {
             String h = new String(java.nio.file.Files.readAllBytes(new File(c.getExternalFilesDir(null), "page-" + v + ".html").toPath()), "UTF-8");
             runOnMainSync(() -> a.web.loadDataWithBaseURL(MainActivity.HOME, h, "text/html", "utf-8", null));
             Thread.sleep(9000);
