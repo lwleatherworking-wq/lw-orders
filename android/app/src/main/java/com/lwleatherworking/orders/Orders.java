@@ -84,6 +84,7 @@ final class Orders {
             }
             JSONArray list = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8)).getJSONArray("orders");
             JSONObject all = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
+            p.edit().putString("chase", all.optJSONArray("chase") == null ? "[]" : all.getJSONArray("chase").toString()).apply();
             p.edit().putString("clock", all.isNull("clock") ? "" : all.optJSONObject("clock") == null ? "" : all.getJSONObject("clock").toString()).apply();
             p.edit().putString("list", list.toString()).putString("state", "ok").putLong("at", System.currentTimeMillis()).apply();
 

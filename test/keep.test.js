@@ -51,3 +51,8 @@ test("the widget is told which job is clocked on", async () => { const { go, put
   await put("o_a", { id: "a", num: "#1", status: "making", item: "Case", customer: {} }); assert.equal((await go("/api/glance")).j.clock, null);
   await put("o_a", { id: "a", num: "#1", status: "making", item: "Case", customer: {}, clock: { run: 5000, s: [{ a: 0, b: 1000 }, { a: 2000, b: 2500 }] } });
   assert.deepEqual((await go("/api/glance")).j.clock, { id: "a", num: "#1", what: "Case", since: 5000, before: 1500 }); });
+test("quotes with no answer for a week are listed for a follow-up", async () => { const { go, put } = await start(); globalThis.fetch = async () => new Response("no", { status: 503 });
+  const d = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), q = (id, o) => put("o_" + id, { id, num: "Q" + id, status: "quoted", item: "Case", customer: { name: " Jo " }, ...o });
+  await q("a", { quoteIssued: d(9) }); await q("b", { quoteIssued: d(3) }); await q("c", { quoteIssued: d(20), chasedAt: d(2) }); await q("d", { quoteIssued: d(10), quoteValidUntil: d(1) });
+  await q("e", { quoteIssued: d(8), status: "making" }); await q("f", {}); await q("g", { quoteIssued: d(30), chasedAt: d(12) });
+  assert.deepEqual((await go("/api/glance")).j.chase, [{ id: "g", num: "Q-Qg", who: "Jo", what: "Case", days: 12 }, { id: "a", num: "Q-Qa", who: "Jo", what: "Case", days: 9 }]); });

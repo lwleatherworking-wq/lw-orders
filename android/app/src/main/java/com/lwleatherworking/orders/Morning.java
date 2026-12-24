@@ -39,14 +39,21 @@ final class Morning {
             String line = o.title() + (o.who.isEmpty() ? "" : " · " + o.who);
             if (d < 0) late.add("Late: " + line); else if (d == 0) due.add("Today: " + line); else if (d <= 3) soon.add((d == 1 ? "Tomorrow: " : "In " + d + " days: ") + line);
         }
-        if (late.isEmpty() && due.isEmpty() && soon.isEmpty()) return;
+        List<String> chase = new ArrayList<>();
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(p.getString("chase", "[]"));
+            for (int i = 0; i < a.length(); i++) { org.json.JSONObject q = a.getJSONObject(i);
+                chase.add("Follow up: " + q.optString("num") + (q.optString("who").isEmpty() ? "" : " for " + q.optString("who")) + " · " + q.optInt("days") + " days, no answer"); }
+        } catch (org.json.JSONException ignored) { }
+        if (late.isEmpty() && due.isEmpty() && soon.isEmpty() && chase.isEmpty()) return;
         List<String> parts = new ArrayList<>();
         if (!late.isEmpty()) parts.add(late.size() + " late");
         if (!due.isEmpty()) parts.add(due.size() + " due today");
         if (!soon.isEmpty()) parts.add(soon.size() + " due soon");
+        if (!chase.isEmpty()) parts.add(chase.size() + " to follow up");
         String head = String.join(", ", parts);
         Notification.InboxStyle box = new Notification.InboxStyle().setBigContentTitle("Orders: " + head);
-        List<String> all = new ArrayList<>(late); all.addAll(due); all.addAll(soon);
+        List<String> all = new ArrayList<>(late); all.addAll(due); all.addAll(soon); all.addAll(chase);
         for (int i = 0; i < Math.min(6, all.size()); i++) box.addLine(all.get(i));
         if (all.size() > 6) box.setSummaryText((all.size() - 6) + " more");
         NotificationManager m = c.getSystemService(NotificationManager.class);

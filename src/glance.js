@@ -50,5 +50,16 @@ export async function glance(env) {
     const c = await env.DB.prepare("SELECT json_extract(body,'$.id') AS id, json_extract(body,'$.num') AS num, json_extract(body,'$.item') AS item, json_extract(body,'$.clock') AS clock FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.clock.run') IS NOT NULL LIMIT 1").first();
     if (c) { const k = JSON.parse(c.clock || "{}"); clock = { id: c.id, num: c.num || "", what: c.item || "", since: Number(k.run) || 0, before: list(k.s).reduce((a, x) => a + Math.max(0, (Number(x.b) || 0) - (Number(x.a) || 0)), 0) }; if (!clock.since) clock = null; }
   } catch (e) { console.error(e); }
-  return { live, clock, orders: orders.map(({ item, extras, ...o }) => o) };
+  // Quotes sent a week or more ago with no answer
+  let chase = [];
+  try {
+    const now = new Date().toISOString().slice(0, 10), weekAgo = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10);
+    const { results } = await env.DB.prepare(`SELECT json_extract(body,'$.id') AS id, json_extract(body,'$.num') AS num, json_extract(body,'$.item') AS item, json_extract(body,'$.customer.name') AS who,
+      json_extract(body,'$.quoteIssued') AS sent, json_extract(body,'$.chasedAt') AS chased, json_extract(body,'$.quoteValidUntil') AS valid
+      FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.status') IN ('enquiry','quoted') AND json_extract(body,'$.quoteIssued') IS NOT NULL AND json_extract(body,'$.example') IS NOT 1`).all();
+    chase = results.map(q => ({ ...q, from: [q.sent, q.chased].filter(Boolean).sort().pop() })).filter(q => q.from && q.from <= weekAgo && !(q.valid && q.valid < now))
+      .map(q => ({ id: q.id, num: "Q-" + String(q.num || "").replace(/^#/, ""), who: (q.who || "").trim(), what: q.item || "", days: Math.round((Date.parse(now) - Date.parse(q.from)) / 864e5) }))
+      .sort((a, b) => b.days - a.days).slice(0, 20);
+  } catch (e) { console.error(e); }
+  return { live, clock, chase, orders: orders.map(({ item, extras, ...o }) => o) };
 }

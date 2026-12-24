@@ -489,6 +489,7 @@ function renderOrder(){
   </div>
   ${draft?`<div class="draftbar"><span><strong>New quote, not saved yet.</strong> Fill in what you know, then create it. Nothing is kept until you do.</span>
     <span class="draftbtns"><button class="btn ghost" data-act="draftDrop">Discard</button><button class="btn flame" data-act="draftMake">Create quote</button></span></div>`:""}
+  ${draft?"":chaseBar(o)}
   <div class="tabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-act="tab" data-tab="${k}" aria-selected="${view.tab===k}">${l}</button>`).join("")}</div>
   ${view.tab==="info"?renderInfo(o,t):view.tab==="costing"?renderCosting(o):renderQuote(o)}`;
 }
@@ -948,23 +949,32 @@ function quoteState(o){
   if(v&&v<today())return "expired";
   return "sent";
 }
+/* Follow-ups: a quote sent a week ago with no answer gets a nudge, here and in the morning summary */
+const CHASE_DAYS=7;
+const chaseFrom=o=>[o.quoteIssued,o.chasedAt].filter(Boolean).sort().pop()||"";
+const chaseDays=o=>{const f=chaseFrom(o);return f?-daysUntil(f):0};
+const needsChase=o=>quoteState(o)==="sent"&&!!o.quoteIssued&&chaseDays(o)>=CHASE_DAYS;
+function chaseBar(o){if(!isQuote(o)||!needsChase(o))return "";const d=chaseDays(o);
+  return `<div class="draftbar"><span><strong>No answer for ${d} days.</strong> ${o.chasedAt?`You last followed up on ${fmtShort(o.chasedAt)}.`:`Sent on ${fmtShort(o.quoteIssued)}.`} Worth a friendly nudge${o.customer.name.trim()?` to ${esc(o.customer.name.trim().split(" ")[0])}`:""}.</span>
+    <span class="draftbtns">${o.customer.phone?`<a class="btn ghost" href="tel:${esc(o.customer.phone.replace(/[^\d+]/g,""))}">Call</a>`:""}${o.customer.email?`<a class="btn ghost" href="mailto:${esc(o.customer.email)}?subject=${encodeURIComponent("Your quote from LW Leatherworking")}">Email</a>`:""}<button class="btn flame" data-act="chased">I've followed up</button></span></div>`}
 function renderQuotes(){
   const all=db.orders.filter(isQuote).map(o=>({o,st:quoteState(o),t:totals(o)}));
   const open=all.filter(x=>x.st==="draft"||x.st==="sent");
   const val=open.reduce((a,x)=>a+(isFinite(x.t.total)?x.t.total:0),0);
+  const chase=all.filter(x=>needsChase(x.o)).length;
   const soon=all.filter(x=>x.st==="sent"&&(()=>{const d=daysUntil(quoteValidUntil(x.o));return d!=null&&d>=0&&d<=7})()).length;
   const decided=all.filter(x=>x.st==="accepted"||x.st==="declined"||x.st==="expired");
   const won=decided.filter(x=>x.st==="accepted").length;
   const f=view.qf||"open";
-  const shown=all.filter(x=>f==="all"?true:f==="open"?(x.st==="draft"||x.st==="sent"):x.st===f)
+  const shown=all.filter(x=>f==="all"?true:f==="chase"?needsChase(x.o):f==="open"?(x.st==="draft"||x.st==="sent"):x.st===f)
     .sort((a,b)=>(b.o.quoteIssued||b.o.created||"").localeCompare(a.o.quoteIssued||a.o.created||""));
   const chip=(k,l,c)=>c||f===k||k==="open"?`<button class="chip" data-act="qfilter" data-f="${k}" aria-pressed="${f===k}">${l} <span>${c}</span></button>`:"";
   const cnt=k=>all.filter(x=>x.st===k).length;
   return `${DRAFT?`<div class="banner" style="margin-bottom:14px"><span>You have a quote you haven't created yet${DRAFT.customer.name||DRAFT.item?`: ${esc(DRAFT.customer.name||DRAFT.item)}`:""}.</span><span><button class="btn small" data-act="draftGo">Carry on</button> <button class="btn small ghost" data-act="draftDrop">Discard</button></span></div>`:""}<div class="pagehead"><h1>Quotes${tip("A quote counts as sent once you've saved its PDF or clicked Mark as sent. When the customer replies, open the quote and click Turn into order or Didn't go ahead.")}</h1><button class="btn" data-act="newQuote">+ New quote</button></div>
   <div class="chips" role="group" aria-label="Filter quotes">
-    ${chip("open","Open",open.length)}${chip("draft","Draft",cnt("draft"))}${chip("sent","Sent",cnt("sent"))}${chip("accepted","Accepted",cnt("accepted"))}${chip("expired","Expired",cnt("expired"))}${chip("declined","Declined",cnt("declined"))}${chip("all","All",all.length)}
+    ${chip("open","Open",open.length)}${chip("chase","Follow up",chase)}${chip("draft","Draft",cnt("draft"))}${chip("sent","Sent",cnt("sent"))}${chip("accepted","Accepted",cnt("accepted"))}${chip("expired","Expired",cnt("expired"))}${chip("declined","Declined",cnt("declined"))}${chip("all","All",all.length)}
   </div>
-  ${all.length?`<p class="sumline"><b>${gbp0(val)}</b> in open quotes${soon?` · <b class="owe">${soon}</b> expiring in 7 days`:""}${decided.length?` · <b>${Math.round(won/decided.length*100)}%</b> accepted`:""}</p>`:""}
+  ${all.length?`<p class="sumline"><b>${gbp0(val)}</b> in open quotes${chase?` · <b class="owe">${chase}</b> to follow up`:""}${soon?` · <b class="owe">${soon}</b> expiring in 7 days`:""}${decided.length?` · <b>${Math.round(won/decided.length*100)}%</b> accepted`:""}</p>`:""}
   ${shown.length?`<div class="tablewrap"><table>
     <thead><tr><th>Quote</th><th>Customer</th><th class="tbl-hide">Item</th><th class="tbl-hide">Sent</th><th>Valid until</th><th>Status</th><th class="r tbl-hide">Total</th></tr></thead>
     <tbody>${shown.map(({o,st,t})=>{const v=quoteValidUntil(o),d=daysUntil(v);
@@ -974,7 +984,7 @@ function renderQuotes(){
       <td class="tbl-hide">${esc(o.item)||"<em class='muted'>Not filled in yet</em>"}${o.qty>1?` × ${o.qty}`:""}</td>
       <td class="tbl-hide" style="white-space:nowrap">${o.quoteIssued?fmtShort(o.quoteIssued):"Not sent"}</td>
       <td style="white-space:nowrap">${v?fmtShort(v):"—"}${st==="sent"&&d!=null&&d<=7?`<span class="sub">${d===0?"today":d+" day"+(d===1?"":"s")+" left"}</span>`:""}</td>
-      <td><span class="qstate q-${st}">${QSTATE[st]}</span></td>
+      <td><span class="qstate q-${st}">${QSTATE[st]}</span>${needsChase(o)?`<span class="sub owe">Follow up · ${chaseDays(o)} days</span>`:""}</td>
       <td class="r tbl-hide">${isFinite(t.total)?gbp(t.total):"—"}</td></tr>`}).join("")}</tbody></table></div>`
   :`<div class="empty"><b>${all.length?"No quotes here":"No quotes yet"}</b>${all.length?"Pick another filter.":"Start one with <strong>+ New quote</strong> when someone asks for a price."}</div>`}`;
 }
@@ -1903,6 +1913,7 @@ function act(a,b){
     case "clock":{const o=db.orders.find(x=>x.id===b.dataset.id);if(!o)break;if(o.clock&&o.clock.run){clockStop(o);toast(`Clocked off ${o.num}: ${clockHrs(o).toFixed(1)}h in all`)}else{clockStart(o);if(o.clock&&o.clock.run)toast(`Clocked on to ${o.num}`)}saveNow();safeRender();break}
     case "clockEnd":{const o=db.orders.find(x=>x.id===b.dataset.id),v=document.getElementById("clockEnd")?.value;if(!o||!v)break;clockStop(o,new Date(v).getTime());saveNow();safeRender();toast(`Clocked off ${o.num}`);break}
     case "clockOpen":go({page:"order",id:b.dataset.id,tab:"info",ci:-1});break;
+    case "chased":{const o=cur();if(!o)break;o.chasedAt=today();addLog(o,"Followed up on the quote");saveNow();render();toast(`Noted. ${o.num} will come up again in ${CHASE_DAYS} days if there's still no answer.`);break}
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;

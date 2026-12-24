@@ -227,7 +227,7 @@ public class PhoneTest extends Instrumentation {
         check("Test Wallet · Al Example".equals(String.valueOf(al.extras.getCharSequence("android.text"))), "alert text: " + al.extras.getCharSequence("android.text"));
         check(!String.valueOf(al.publicVersion.extras.getCharSequence("android.title")).contains("£"), "the locked screen shows the value");
         Thread.sleep(6000);   // the taps above each set off a refresh a few seconds later: let the last one finish
-        Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).commit();   // as if signed in and just refreshed
+        Orders.store(c).edit().putString("state", "ok").putLong("at", System.currentTimeMillis()).putString("chase", "[{\"id\":\"q1\",\"num\":\"Q-0001\",\"who\":\"Kim Example\",\"what\":\"Belt\",\"days\":9}]").commit();   // as if signed in and just refreshed
         Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(6, 0)));   // too early
         check(c.getSystemService(NotificationManager.class).getActiveNotifications().length == 1, "a summary before 7:30");
         Morning.check(c, java.time.LocalDateTime.of(t, java.time.LocalTime.of(8, 0)));
@@ -236,7 +236,7 @@ public class PhoneTest extends Instrumentation {
         int mornings = 0;
         for (android.service.notification.StatusBarNotification sb : c.getSystemService(NotificationManager.class).getActiveNotifications()) if ("morning".equals(sb.getTag())) {
             mornings++;
-            check("Orders: 1 late, 1 due soon".equals(String.valueOf(sb.getNotification().extras.getCharSequence("android.title"))), "summary heading: " + sb.getNotification().extras.getCharSequence("android.title"));
+            check("Orders: 1 late, 1 due soon, 1 to follow up".equals(String.valueOf(sb.getNotification().extras.getCharSequence("android.title"))), "summary heading: " + sb.getNotification().extras.getCharSequence("android.title"));
         }
         check(mornings == 1, mornings + " morning summaries");
         runOnMainSync(() -> a.moveTaskToBack(true));   // leaving the app refreshes the widget
