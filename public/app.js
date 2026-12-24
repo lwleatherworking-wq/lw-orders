@@ -259,7 +259,7 @@ function renderNav(){
 function render(){if(db)setTimeout(pushModalRender,0);
   if(!db){document.getElementById("main").innerHTML=`<div class="skel" aria-label="Loading your orders"><div class="sk sk-h"></div><div class="sk-row">${'<div class="sk sk-c"></div>'.repeat(4)}</div>${'<div class="sk sk-o"></div>'.repeat(4)}</div>`;return}
   const sp=document.getElementById("splash");if(sp&&!sp.classList.contains("gone")){sp.classList.add("gone");setTimeout(()=>sp.remove(),300)}
-  renderNav();
+  renderNav();clockBar();
   const m=document.getElementById("main");
   if(view.page==="active")m.innerHTML=renderActive();
   else if(view.page==="running")m.innerHTML=renderRunning();
@@ -352,7 +352,7 @@ function monthRows(done){
   done.forEach(o=>{const t=totals(o),k=(o.completed||o.created||"").slice(0,7);if(!k)return;
     const m=by.get(k)||{k,n:0,sales:0,mats:0,fees:0,hrs:0,profit:0,take:0,uncosted:0,items:new Map()};
     const mats=t.cost*t.q+t.exCost-t.labour*t.q-t.over*t.q;   // leather and materials only
-    m.n++;m.sales+=t.total||0;m.mats+=isFinite(mats)?Math.max(0,mats):0;m.fees+=(t.fees||0)*t.q;m.hrs+=t.hrsTotal;m.profit+=t.profitTotal||0;m.take+=t.takeHomeTotal||0;
+    m.n++;m.sales+=t.total||0;m.mats+=isFinite(mats)?Math.max(0,mats):0;m.fees+=(t.fees||0)*t.q;m.hrs+=clockMs(o)?clockHrs(o):t.hrsTotal;m.profit+=t.profitTotal||0;m.take+=t.takeHomeTotal||0;
     if(!(t.cost>0))m.uncosted++;
     const name=String(o.item||"Untitled").split(" + ")[0].split(/ [-–—|] /)[0].replace(/,.*$/,"").trim()||"Untitled",it=m.items.get(name)||{name,n:0,sales:0,profit:0};
     it.n+=t.q;it.sales+=t.total||0;it.profit+=t.profitTotal||0;m.items.set(name,it);by.set(k,m)});
@@ -449,6 +449,28 @@ document.addEventListener("click",e=>{const s=e.target.closest("[data-set]>summa
 const roundOpts=v=>[["5","Up to nearest £5"],["1","Up to nearest £1"],["99","To £x.99"],["0","No rounding"]].map(([k,l])=>`<option value="${k}" ${String(v)===k?"selected":""}>${l}</option>`).join("");
 
 /* ---------- order detail ---------- */
+/* ---------- Clocking on and off a job: real bench time. One job at a time ---------- */
+const clockOn=()=>db&&db.orders.find(o=>o.clock&&o.clock.run);
+const clockMs=o=>{const c=o.clock;if(!c)return 0;return (c.s||[]).reduce((a,x)=>a+Math.max(0,x.b-x.a),0)+(c.run?Math.max(0,Date.now()-c.run):0)};
+const clockHrs=o=>clockMs(o)/36e5;
+const hms=ms=>{const s=Math.floor(ms/1000);return `${Math.floor(s/3600)}:${String(Math.floor(s/60)%60).padStart(2,"0")}:${String(s%60).padStart(2,"0")}`};
+const LONG=10*36e5;   // longer than this, you probably forgot to clock off
+function clockStop(o,at){const c=o.clock;if(!c||!c.run)return;at=Math.max(c.run,Math.min(at||Date.now(),Date.now()));(c.s=c.s||[]).push({a:c.run,b:at});c.run=null;addLog(o,`Clocked off (${hms(at-c.s[c.s.length-1].a).replace(/:\d\d$/,"")} on the job)`)}
+function clockStart(o){const other=clockOn();if(other&&other!==o){if(Date.now()-other.clock.run>LONG){toast(`Stop the clock on ${other.num} first: it's been running since ${clockWhen(other.clock.run)}`);return}clockStop(other)}
+  o.clock=o.clock||{s:[],run:null};o.clock.run=Date.now();addLog(o,"Clocked on");}
+const clockWhen=t=>new Date(t).toLocaleString("en-GB",{weekday:"short",hour:"2-digit",minute:"2-digit"});
+function clockBtn(o){if(!isActive(o)||o===DRAFT)return "";const on=o.clock&&o.clock.run;
+  return `<button class="btn ${on?"flame":"ghost"} clockb" data-act="clock" data-id="${esc(o.id)}">${on?`Stop · <span data-clock="${esc(o.id)}">${hms(clockMs(o))}</span>`:clockMs(o)?`Start · ${hms(clockMs(o)).replace(/:\d\d$/,"")} so far`:"Start clock"}</button>`}
+function clockBar(){const el=document.getElementById("clockbar");if(!el)return;const o=clockOn();el.hidden=!o;if(!o){el.innerHTML="";return}
+  const long=Date.now()-o.clock.run>LONG,d=new Date(o.clock.run),loc=new Date(d.getTime()-d.getTimezoneOffset()*6e4).toISOString().slice(0,16);
+  el.innerHTML=long?`<span><strong>Still clocked on to ${esc(o.num)}</strong> since ${clockWhen(o.clock.run)}. When did you stop?</span><span class="cbtns"><input type="datetime-local" id="clockEnd" value="${loc}" min="${loc}" aria-label="When you stopped"><button class="btn small" data-act="clockEnd" data-id="${esc(o.id)}">Save</button><button class="btn small ghost" data-act="clock" data-id="${esc(o.id)}">Stop now</button></span>`
+    :`<span>Clocked on: <strong>${esc(o.num)}</strong> ${esc(o.item||"")} · <span data-clock="${esc(o.id)}">${hms(clockMs(o))}</span></span><span class="cbtns"><button class="btn small ghost" data-act="clockOpen" data-id="${esc(o.id)}">Open</button><button class="btn small" data-act="clock" data-id="${esc(o.id)}">Stop</button></span>`}
+setInterval(()=>{if(!db)return;document.querySelectorAll("[data-clock]").forEach(e=>{const o=db.orders.find(x=>x.id===e.dataset.clock);if(o)e.textContent=hms(clockMs(o))})},1000);
+// Average real time for a product, from finished orders, to sharpen quotes
+function clockAvg(name){const k=String(name||"").trim().toLowerCase();if(!k)return null;
+  const L=db.orders.filter(o=>!isActive(o)&&clockMs(o)>0&&String(o.item||"").trim().toLowerCase()===k);if(!L.length)return null;
+  return {h:L.reduce((a,o)=>a+clockHrs(o)/Math.max(1,n(o.qty)),0)/L.length,n:L.length}}
+
 function renderOrder(){
   const o=cur(),t=totals(o),open=isActive(o),draft=o===DRAFT;
   const tabs=[["info","Info"],["costing","Costing"],["quote","Quote"]];
@@ -460,6 +482,7 @@ function renderOrder(){
       <div class="muted" id="oCust">${esc(o.customer.name)||"No customer yet"}</div></div>
     <div class="statusbox">
       ${draft?"":`<select id="statusSel" aria-label="Order status">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select>`}
+      ${clockBtn(o)}
       ${draft?"":open?`<button class="btn" data-act="complete">Mark completed</button>`:`<button class="btn ghost" data-act="reopen">Reopen</button>`}
       ${o.shopify||draft?"":shopHeadBtn(o)}
     </div>
@@ -543,7 +566,8 @@ function moneyList(o){
   <div class="strong"><span>Still to collect</span><span>${gbp(t.balance)}</span></div>
   <div><span>Cost to make</span><span>${gbp(t.cost*t.q+t.exCost)}</span></div>
   <div><span>Profit after your wage</span><span>${isFinite(t.profitTotal)?gbp(t.profitTotal):"—"}</span></div>
-  <div><span>Bench time</span><span>${t.hrsTotal.toFixed(1)}h</span></div>
+  <div><span>Bench time${clockMs(o)?" booked":""}</span><span>${t.hrsTotal.toFixed(1)}h</span></div>
+  ${clockMs(o)?`<div class="strong"><span>Clocked so far</span><span>${clockHrs(o).toFixed(1)}h</span></div>`:""}
   ${!t.hasAgreed?`<p class="hint" style="margin:6px 0 0">No agreed price yet, so this uses the suggested price from the Costing tab.</p>`:""}`;
 }
 
@@ -568,7 +592,7 @@ function renderCosting(o){
   const ex=o.extras||[];
   const pick=ex.length?`<div class="chips" role="group" aria-label="Which item to cost"><button class="chip" data-act="costItem" data-i="-1" aria-pressed="${T===o}">${esc(o.item)||"Main item"}</button>${ex.map((x,i)=>`<button class="chip" data-act="costItem" data-i="${i}" aria-pressed="${T===x}">${esc(x.desc)||"Extra item "+(i+1)}</button>`).join("")}</div>
     ${T!==o?`<p class="hint">Costing the extra item <strong>${esc(T.desc)||"Extra item "+(view.ci+1)}</strong>. Its suggested price is used on the quote unless you've set an agreed price.</p>`:""}`:"";
-  const hasLib=LTH().length>0;
+  const hasLib=LTH().length>0,avg=T===o?clockAvg(o.item):null;
   const L=(r,i)=>`<div class="row leather-line${hasLib?" lib":""}"><input type="text" aria-label="Piece" data-row="leather" data-i="${i}" data-j="0" value="${esc(r[0])}">
     ${hasLib?`<select aria-label="Leather for this piece" data-lrow="${i}">${lthOpts(lthById(r[5])?r[5]:"","Custom price")}</select>`:""}
     ${[1,2,3,4].map(j=>`<input type="number" step="any" min="0" aria-label="${["","Length cm","Width cm","Number","£ per sq ft"][j]}" placeholder="${["","L cm","W cm","No.","£/sq ft"][j]}" data-row="leather" data-i="${i}" data-j="${j}" value="${esc(r[j])}">`).join("")}
@@ -595,7 +619,7 @@ function renderCosting(o){
   ${cfold(o,"c-mat","Materials &amp; hardware","tMat",false,`<div class="row mat-line line-head" aria-hidden="true"><span>Item</span><span>Qty</span><span>£ each</span><span></span></div>
     <div class="lines">${c.mat.map(M).join("")}</div><button class="add" data-act="addRow" data-list="mat">+ Add item</button>
     <p class="hint" id="tMatJob" style="margin:10px 0 0"></p>`)}
-  ${cfold(o,"c-lab","Labour","tLab",false,`<div class="fields" style="margin-bottom:12px">${cf("rate","Hourly rate £",".5")}<div><label>Time per item</label><div class="calc" id="tTime"></div></div></div>
+  ${cfold(o,"c-lab","Labour","tLab",false,`<div class="fields" style="margin-bottom:12px">${cf("rate","Hourly rate £",".5")}<div><label>Time per item</label><div class="calc" id="tTime"></div></div></div>${avg?`<p class="hint" style="margin:-4px 0 12px">Clocked on past orders of this item: <strong>${avg.h.toFixed(1)}h each</strong>, on average over ${avg.n} order${avg.n===1?"":"s"}.</p>`:""}
     <div class="row lab-line line-head" aria-hidden="true"><span>Stage</span><span>Minutes</span><span></span></div>
     <div class="lines">${c.lab.map(B).join("")}</div><button class="add" data-act="addRow" data-list="lab">+ Add stage</button>
     <p class="hint" id="tLabJob" style="margin:10px 0 0"></p>`)}
@@ -1470,7 +1494,7 @@ function renderRunning(){
   <div class="runsheets"><div class="jobnav"><button class="back" data-act="runBack">← All jobs</button><span>${at+1} of ${list.length}</span><button class="btn ghost small" data-act="runGo" data-id="${esc((list[at-1]||one).id)}" ${at?"":"disabled"}>Previous</button><button class="btn ghost small" data-act="runGo" data-id="${esc((list[at+1]||one).id)}" ${at<list.length-1?"":"disabled"}>Next</button></div>
     ${[one].map(o=>`<article class="js ${d1.cls}" id="js-${esc(o.id)}"><div class="jshead">
       <div class="who"><h2>${esc(o.customer.name.trim())||"No customer yet"}</h2><div class="meta">${esc(o.num)} · <span class="${d1.cls}">${d1.txt}</span>${o.due?`, ${fmtShort(o.due)}`:""}</div></div>
-      <div class="statusbox"><select data-runstatus="${esc(o.id)}" aria-label="Status of ${esc(o.num)}">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button class="btn ghost" data-act="open" data-id="${esc(o.id)}" data-from="running">Open order</button></div></div>
+      <div class="statusbox">${clockBtn(o)}<select data-runstatus="${esc(o.id)}" aria-label="Status of ${esc(o.num)}">${[...ACTIVE,...CLOSED].map(([k,l])=>`<option value="${k}" ${o.status===k?"selected":""}>${l}</option>`).join("")}</select><button class="btn ghost" data-act="open" data-id="${esc(o.id)}" data-from="running">Open order</button></div></div>
     <div class="jsgrid">${c.fields.filter(x=>x[1]).map(x=>runBlock(o,x[0])).join("")}</div></article>`).join("")}</div></div>`
   :`<div class="empty"><b>Nothing in the running order</b>Orders appear here when they come in. Press Customise to choose which statuses to include.</div>`}`;
 }
@@ -1876,6 +1900,9 @@ function act(a,b){
     case "addMat":MATS().push({id:"m"+Date.now().toString(36),name:b.dataset.name||"",unit:"each",stock:"",low:""});save();rsDraw();if(!b.dataset.name){const a=document.querySelectorAll('[data-mt="name"]');a[a.length-1]?.focus()}break;
     case "delMat":MATS().splice(+b.dataset.i,1);save();rsDraw();break;
     case "etsyOpen":try{navigator.clipboard.writeText(b.dataset.r).then(()=>toast("Etsy order number copied, in case Etsy opens its order list"),()=>{})}catch(_){}return;
+    case "clock":{const o=db.orders.find(x=>x.id===b.dataset.id);if(!o)break;if(o.clock&&o.clock.run){clockStop(o);toast(`Clocked off ${o.num}: ${clockHrs(o).toFixed(1)}h in all`)}else{clockStart(o);if(o.clock&&o.clock.run)toast(`Clocked on to ${o.num}`)}saveNow();safeRender();break}
+    case "clockEnd":{const o=db.orders.find(x=>x.id===b.dataset.id),v=document.getElementById("clockEnd")?.value;if(!o||!v)break;clockStop(o,new Date(v).getTime());saveNow();safeRender();toast(`Clocked off ${o.num}`);break}
+    case "clockOpen":go({page:"order",id:b.dataset.id,tab:"info",ci:-1});break;
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
     case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;

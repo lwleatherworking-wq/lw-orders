@@ -626,6 +626,8 @@ tr.sel td{background:var(--bg);font-weight:600}
 @media (prefers-reduced-motion:reduce){.sk::after{animation:none}}
 .draftbar{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;background:color-mix(in srgb,var(--flame) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--flame) 45%,transparent);border-radius:10px;padding:12px 16px;margin:0 0 16px}
 .draftbtns{display:flex;gap:8px}.btn.flame{background:var(--flame);border-color:var(--flame);color:#fff}
+.clockbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--flame) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--flame) 45%,transparent);font-variant-numeric:tabular-nums}
+.clockbar[hidden]{display:none}.cbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.clockb{font-variant-numeric:tabular-nums;white-space:nowrap}
 </style>
 <div class="splash" id="splash" role="status"><img id="splashLogo" alt="LW Leatherworking" src="/logo-1.jpg"><span>Loading your orders…</span></div>
 <div class="announce" id="announce"><div class="wrap">Handmade full-grain leather goods · Norfolk</div></div>
@@ -637,6 +639,7 @@ tr.sel td{background:var(--bg);font-weight:600}
   </div>
 </header>
 <nav class="wrap" id="subnav" aria-label="In this section" hidden></nav>
+<div class="wrap clockbar" id="clockbar" hidden></div>
 <main class="wrap" id="main"></main>
 <div class="toast" id="toast" hidden></div>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
