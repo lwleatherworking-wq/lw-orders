@@ -2014,6 +2014,8 @@ function act(a,b){
     case "libOpen":lwLib.open(b.dataset.id,b.dataset.ord);break;
     case "libOwn":lwLib.openOwn(b.dataset.ord,b.dataset.w,+b.dataset.j);break;
     case "libDraw":lwLib.addDraw(b.dataset.ord,b.dataset.w,+b.dataset.j);break;
+    case "libOwnDel":if(b.dataset.sure){lwLib.removeOwn(b.dataset.ord,b.dataset.w,+b.dataset.j);break}   // asks once first: its leather pieces go too
+      b.dataset.sure="1";b.classList.remove("ghost");b.classList.add("danger","armed");b.textContent="Yes, remove";setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.classList.remove("danger","armed");b.classList.add("ghost");b.textContent="Remove"}},5000);break;
     case "libUse":lwLib.use(b.dataset.id,b.dataset.ord,b);break;
     case "libBack":lwLib.put(b.dataset.id);break;
     case "lbCancel":lbClose();break;

@@ -252,11 +252,26 @@ const lwLib=(()=>{
     const p=[o.costing,...(o.extras||[]).map(x=>x.costing)].map(of).find(ok);return p?draw({info:{prev:p}}):""}
   const ownAttr=(o,w,j)=>`data-act="libOwn" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
   const ownChip=(o,w)=>ownAt(o,w).map((t,j)=>`<button class="tplc" ${ownAttr(o,w,j)}>Template: ${esc(t.name)}</button>`).join("");
-  function ownBox(o,w){const L=ownAt(o,w);return L.length?`<div class="libhit"><b>${L.length>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)}</div>`).join("")}</div>`:""}
+  const costOf=(o,w)=>o&&(w[0]==="x"?((o.extras||[])[+w.slice(1)]||{}).costing:o.costing);
+  const delBtn=(o,w,j,name)=>`<button class="btn small ghost" data-act="libOwnDel" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}" aria-label="Remove ${esc(name)} from this ${w[0]==="x"?"item":"order"}">Remove</button>`;
+  function ownBox(o,w){const L=ownAt(o,w),c=costOf(o,w),k=((c&&c.prevs)||[]).length;
+    // A template added from your templates (or designed in the app) is listed too, so a wrong one can be taken off
+    const tp=c&&c.lbTpl&&c.lbFile?{name:c.lbFile,file:c.lbFile+".lbrn",info:{prev:c.prev||((c.libs||[]).map(byId).find(t=>t&&t.info.prev&&t.name===c.lbFile)||{info:{}}).info.prev||null}}:null;
+    if(!L.length&&!tp)return"";const n=L.length+(tp?1:0);
+    return `<div class="libhit"><b>${n>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)}${delBtn(o,w,j,t.name)}</div>`).join("")}${tp?`<div><span class="libpic" aria-hidden="true">${draw(tp)}</span><span>${esc(tp.name)}<small>From your templates</small></span>${delBtn(o,w,k,tp.name)}</div>`:""}</div>`}
+  // Taking a template off: its drawing goes, and so do the leather pieces it put on the costing
+  function removeOwn(ord,w,j){const o=db.orders.find(x=>x.id===ord)||cur(),c=costOf(o,w);if(!c)return;
+    const k=(c.prevs||[]).length,old=j>=0&&j<k,file=old?c.prevs[j].file:c.lbFile;if(!file)return;
+    if(old){c.prevs.splice(j,1);if(!c.prevs.length)delete c.prevs}
+    else{if(c.lbTpl&&c.libs){c.libs=c.libs.filter(id=>{const t=byId(id);return!t||t.name!==file});if(!c.libs.length)delete c.libs}delete c.lbFile;delete c.lbTpl;delete c.prev}
+    const mine=r=>{const s=String(r[0]||"");return s===file||s.startsWith(file+" · ")||s.startsWith(file+" (shape area)")},gone=(c.leather||[]).filter(mine).length;
+    c.leather=(c.leather||[]).filter(r=>!mine(r));if(typeof ensureLeather==="function")ensureLeather(c);
+    addLog(o,`Template ${file} taken off${gone?` with its ${gone} leather piece${gone>1?"s":""}`:""}`);
+    if(D&&D.own)close();saveNow();render();toast(`${file} removed`)}
   function ownView(){const o=db.orders.find(x=>x.id===D.ord)||cur(),t=o&&ownAt(o,D.own)[D.j];if(!t)return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">Template</h2><button class="x" data-lib="close" aria-label="Close">×</button></div><p class="hint">This import is no longer on the order.</p></div>`;
     return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
       <div class="lb-prev libbig">${draw(t)}</div>${drawBtn(t,o,D.own,D.j)?`<p class="hint">This was imported before drawings were kept. Pick the file again to add its drawing. The leather on the costing won't change.</p>${drawBtn(t,o,D.own,D.j)}`:""}<p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
-      <div class="lb-foot libfoot"><button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
+      <div class="lb-foot libfoot">${delBtn(o,D.own,D.j,t.name)}<button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
   async function use(id,ord,b){
     const t=byId(id),o=db.orders.find(x=>x.id===ord);if(!t||!o)return;if(b)b.disabled=true;
     try{const data=LB.read(await(await lwLibrary.file(id)).text()),hit=forOrder(o).find(x=>x.t.id===id),pickd=TP&&TP.id===ord?TP.ci:-1;
@@ -267,5 +282,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{pic,addDraw,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();
