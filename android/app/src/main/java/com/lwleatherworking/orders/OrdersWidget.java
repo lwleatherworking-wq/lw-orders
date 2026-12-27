@@ -46,7 +46,7 @@ public class OrdersWidget extends AppWidgetProvider {
         long checked = Orders.restockAt(c);
         if (stockView) {
             v.setTextViewText(R.id.title, stock.size() + " to restock");
-            v.setTextViewText(R.id.when, checked == 0 ? "" : "Stock checked " + when(checked));
+            v.setTextViewText(R.id.when, checked == 0 ? "" : "Checked " + when(checked));
             v.setViewVisibility(R.id.when, checked == 0 ? View.GONE : View.VISIBLE);
             v.setTextViewText(R.id.empty, checked == 0 ? "Check stock in the app's Inventory and your restock list shows here" : "Nothing to restock");
         } else {

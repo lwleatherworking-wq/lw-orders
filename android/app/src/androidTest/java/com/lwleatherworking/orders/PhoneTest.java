@@ -203,7 +203,7 @@ public class PhoneTest extends Instrumentation {
         rb.getLocationOnScreen(at);
         getUiAutomation().executeShellCommand("input tap " + (at[0] + rb.getWidth() / 2) + " " + (at[1] + rb.getHeight() / 2)).close();
         check(appears(v[0], "2 to restock"), "tapping Restock didn't show the restock list");
-        check(appears(v[0], "Test Noir Belt") && find(v[0], "Make 3") != null && find(v[0], "1 for open orders") != null && find(v[0], "Stock checked") != null, "the restock list is missing something");
+        check(appears(v[0], "Test Noir Belt") && find(v[0], "Make 3") != null && find(v[0], "1 for open orders") != null && find(v[0], "Checked ") != null, "the restock list is missing something");
         check(find(v[0], "Test Wallet") == null, "orders still show on the restock list");
         Thread.sleep(1000);
         picture("2c-restock.png");
