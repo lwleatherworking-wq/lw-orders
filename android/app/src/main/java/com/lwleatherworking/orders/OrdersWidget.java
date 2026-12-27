@@ -57,12 +57,14 @@ public class OrdersWidget extends AppWidgetProvider {
         }
         // Orders | Restock, at the top
         v.setViewVisibility(R.id.views, out ? View.GONE : View.VISIBLE);
-        v.setTextViewText(R.id.view_orders, "Orders" + (at == 0 ? "" : " · " + n));
-        v.setTextViewText(R.id.view_restock, "Restock" + (checked == 0 ? "" : " · " + stock.size()));
-        v.setInt(R.id.view_orders, "setBackgroundResource", stockView ? R.drawable.tag_plain : R.drawable.widget_button);
-        v.setInt(R.id.view_restock, "setBackgroundResource", stockView ? R.drawable.widget_button : R.drawable.tag_plain);
-        v.setTextColor(R.id.view_orders, stockView ? c.getColor(R.color.ink) : 0xFFFFFFFF);
-        v.setTextColor(R.id.view_restock, stockView ? 0xFFFFFFFF : c.getColor(R.color.ink));
+        v.setTextViewText(R.id.view_orders_t, "Orders" + (at == 0 ? "" : " · " + n));
+        v.setTextViewText(R.id.view_restock_t, "Restock" + (checked == 0 ? "" : " · " + stock.size()));
+        v.setViewVisibility(R.id.line_orders, stockView ? View.INVISIBLE : View.VISIBLE);   // the list showing is underlined, the other is quieter
+        v.setViewVisibility(R.id.line_restock, stockView ? View.VISIBLE : View.INVISIBLE);
+        v.setTextColor(R.id.view_orders_t, c.getColor(stockView ? R.color.soft : R.color.ink));
+        v.setTextColor(R.id.view_restock_t, c.getColor(stockView ? R.color.ink : R.color.soft));
+        v.setContentDescription(R.id.view_orders, stockView ? "Show orders" : "Showing orders");
+        v.setContentDescription(R.id.view_restock, stockView ? "Showing restock list" : "Show restock list");
         v.setOnClickPendingIntent(R.id.view_orders, PendingIntent.getBroadcast(c, 20, new Intent(c, OrdersWidget.class).setAction(SHOW).putExtra("view", "orders"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
         v.setOnClickPendingIntent(R.id.view_restock, PendingIntent.getBroadcast(c, 21, new Intent(c, OrdersWidget.class).setAction(SHOW).putExtra("view", "restock"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
 
@@ -80,6 +82,7 @@ public class OrdersWidget extends AppWidgetProvider {
         Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         PendingIntent app = PendingIntent.getActivity(c, 1, open, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         v.setOnClickPendingIntent(R.id.title, app);
+        v.setOnClickPendingIntent(R.id.logo, app);
         v.setOnClickPendingIntent(R.id.empty, app);
         for (int i = 0; i < TABS.length; i++) {   // each needs its own number, or Android treats them all as the last one
             Intent go = new Intent(open).putExtra("page", PAGES[i]);

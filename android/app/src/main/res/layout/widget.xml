@@ -3,25 +3,38 @@
     android:id="@android:id/background"
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:orientation="vertical" android:background="@drawable/widget_back" android:theme="@style/AppTheme">
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-        android:gravity="center_vertical" android:paddingStart="16dp" android:paddingEnd="10dp" android:paddingTop="10dp" android:paddingBottom="6dp">
-        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
-            <TextView android:id="@+id/title" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="18sp" android:textStyle="bold"
+    <!-- The title on the left, your logo in the middle, refresh on the right -->
+    <RelativeLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="52dp"
+        android:paddingStart="16dp" android:paddingEnd="10dp" android:paddingTop="8dp" android:paddingBottom="2dp">
+        <ImageView android:id="@+id/logo" android:layout_width="wrap_content" android:layout_height="44dp" android:layout_centerHorizontal="true" android:layout_centerVertical="true"
+            android:layout_marginStart="8dp" android:layout_marginEnd="8dp" android:adjustViewBounds="true" android:src="@drawable/widget_logo" android:contentDescription="@string/app_name" />
+        <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_alignParentStart="true" android:layout_toStartOf="@id/logo"
+            android:layout_centerVertical="true" android:orientation="vertical">
+            <TextView android:id="@+id/title" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="18sp" android:textStyle="bold"
                 android:textColor="@color/ink" android:maxLines="1" android:ellipsize="end" android:text="@string/app_name" />
-            <TextView android:id="@+id/when" android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="12sp"
+            <TextView android:id="@+id/when" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textSize="12sp"
                 android:textColor="@color/soft" android:maxLines="1" android:ellipsize="end" />
         </LinearLayout>
-        <ImageButton android:id="@+id/refresh" android:layout_width="44dp" android:layout_height="44dp" android:background="@android:color/transparent"
-            android:src="@drawable/ic_refresh" android:contentDescription="@string/refresh" />
-    </LinearLayout>
-    <!-- Orders or what to restock -->
+        <ImageButton android:id="@+id/refresh" android:layout_width="44dp" android:layout_height="44dp" android:layout_alignParentEnd="true" android:layout_centerVertical="true"
+            android:background="@android:color/transparent" android:src="@drawable/ic_refresh" android:contentDescription="@string/refresh" />
+    </RelativeLayout>
+    <!-- Orders or what to restock: the one showing is underlined -->
     <LinearLayout android:id="@+id/views" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal"
-        android:paddingStart="10dp" android:paddingEnd="10dp" android:paddingBottom="6dp">
-        <TextView android:id="@+id/view_orders" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:layout_marginEnd="6dp" android:gravity="center"
-            android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:background="@drawable/widget_button" android:textColor="#FFFFFF" android:text="Orders" />
-        <TextView android:id="@+id/view_restock" android:layout_width="0dp" android:layout_height="40dp" android:layout_weight="1" android:gravity="center"
-            android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:background="@drawable/tag_plain" android:textColor="@color/ink" android:text="Restock" />
+        android:paddingStart="10dp" android:paddingEnd="10dp" android:layout_marginBottom="4dp">
+        <LinearLayout android:id="@+id/view_orders" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:orientation="vertical"
+            android:background="?android:attr/selectableItemBackground">
+            <TextView android:id="@+id/view_orders_t" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center"
+                android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:textColor="@color/ink" android:text="Orders" />
+            <FrameLayout android:id="@+id/line_orders" android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginStart="24dp" android:layout_marginEnd="24dp" android:background="@drawable/tab_line" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/view_restock" android:layout_width="0dp" android:layout_height="42dp" android:layout_weight="1" android:orientation="vertical"
+            android:background="?android:attr/selectableItemBackground">
+            <TextView android:id="@+id/view_restock_t" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:gravity="center"
+                android:textSize="14sp" android:textStyle="bold" android:maxLines="1" android:ellipsize="end" android:textColor="@color/soft" android:text="Restock" />
+            <FrameLayout android:id="@+id/line_restock" android:layout_width="match_parent" android:layout_height="3dp" android:layout_marginStart="24dp" android:layout_marginEnd="24dp" android:background="@drawable/tab_line" android:visibility="invisible" />
+        </LinearLayout>
     </LinearLayout>
+    <FrameLayout android:layout_width="match_parent" android:layout_height="1dp" android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginBottom="4dp" android:background="@color/line" />
     <!-- Shown while you're clocked on to a job -->
     <LinearLayout android:id="@+id/clockrow" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical"
         android:layout_marginStart="10dp" android:layout_marginEnd="10dp" android:layout_marginBottom="6dp" android:paddingStart="12dp" android:paddingEnd="12dp" android:minHeight="40dp"
