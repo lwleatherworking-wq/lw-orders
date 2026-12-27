@@ -1597,45 +1597,20 @@ function rsRow(x,k){
       <small><span class="stk">${sh} in stock</span>${x.com?` · <span class="${x.com>sh?"owe":""}">${x.com} needed for open orders</span>`:""}${STOCK.sales?` · ${n(x.sold)} sold in ${stDays()} days`:""}${x.sku?` · ${esc(x.sku)}`:""}</small></div></div>
     <div><label for="rk-${id}">Keep</label><input type="number" min="0" step="1" id="rk-${id}" data-rs="to" data-id="${id}" value="${it.to||""}" placeholder="${rsKeep(x)}"></div>
     ${listed||k==="slow"?`<div class="mk"><label for="rn-${id}">Make</label><input type="number" min="0" step="1" id="rn-${id}" data-rs="n" data-id="${id}" value="${rsMake(x)}"></div>`:"<div></div>"}
-    <div class="rsbtns">${k!=="skip"?`<button class="btn small ghost" data-act="woPut" data-id="${id}" ${woHas(x.id)?'aria-pressed="true"':""}>${woHas(x.id)?"On work order":"+ Work order"}</button>`:""}${k==="skip"?btn("rsUnskip","Flag again"):k==="slow"?btn("rsFlag","Add to list")+btn("rsSkip","Don't restock"):listed?btn("rsDone","Made",false)+btn("rsSkip","Don't restock"):btn("rsFlag","Add to list")}</div>
+    <div class="rsbtns">${k==="skip"?btn("rsUnskip","Flag again"):k==="slow"?btn("rsFlag","Add to list")+btn("rsSkip","Don't restock"):listed?btn("rsDone","Made",false)+btn("rsSkip","Don't restock"):btn("rsFlag","Add to list")}</div>
     ${done?`<div class="rsok"><div><label for="rsMade">Made</label><input type="number" min="1" step="1" id="rsMade" value="${rsMake(x)}"></div>
       <p>Shopify's stock will change from ${x.on} to <strong id="rsTo">${sh+rsMake(x)}</strong>.${x.on<0?" It was below zero, so it starts again from 0.":""}</p>
       <button class="btn" data-act="rsAdd" ${RS.write?"disabled":""}>${RS.write?"Saving…":"Add to Shopify stock"}</button><button class="btn ghost" data-act="rsCancel">Cancel</button></div>`:""}</div>`;
 }
-/* ---------- Work order: a list of what to make next, ticked off as it's made ---------- */
-const WO=()=>{const w=db.settings.workOrder;if(w&&Array.isArray(w.items))return w;return db.settings.workOrder={at:today(),items:[]}};
-const woLeft=()=>{const w=db.settings.workOrder;return w&&Array.isArray(w.items)?w.items.filter(i=>!i.done).length:0};
-const woHas=id=>!!id&&WO().items.some(i=>i.id===id&&!i.done);
-function woAdd(x,qty){const w=WO();if(!w.items.length)w.at=today();
-  const it=x?w.items.find(i=>i.id===x.id&&!i.done):null;if(it){it.qty+=qty;return false}
-  w.items.push(x?{k:"w"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),id:x.id,name:x.p,var:x.t||"",sku:x.sku||"",img:x.img||"",qty}:{k:"w"+Date.now().toString(36)+Math.random().toString(36).slice(2,6),id:"",name:"",var:"",sku:"",img:"",qty});return true}
-const woFind=k=>WO().items.find(i=>i.k===k);
-const woName=i=>i.name+(i.var?` (${i.var})`:"");
-function woRow(i){const k=esc(i.k),x=i.id?rsFind(i.id):null,shop=!!i.id;
-  const send=i.done&&shop&&!i.sent?(x?`<button class="btn small" data-act="woShop" data-k="${k}" ${RS.write?"disabled":""}>${RS.write?"Saving…":`Add ${i.qty} to Shopify stock`}</button>`:`<button class="btn small ghost" data-act="rsCheck">Check stock to add to Shopify</button>`):"";
-  return `<div class="rs wo${i.done?" done":""}"><div class="what">${picBtn(i.img,woName(i))}<div>${shop?`<b>${esc(i.name)}</b>${i.var?`<span class="var">${esc(i.var)}</span>`:""}`
-      :`<input type="text" aria-label="What to make" placeholder="What to make" data-wo="name" data-k="${k}" value="${esc(i.name)}" list="woNames">`}
-      <small>${[i.sku?esc(i.sku):"",x?`${rsShelf(x)} in stock`:"",i.done?(i.sent?"Made · added to Shopify":"Made"):"",!shop?"Not linked to a Shopify item":""].filter(Boolean).join(" · ")}</small></div></div>
-    <div><label for="wq-${k}">Make</label><input type="number" min="1" step="1" id="wq-${k}" data-wo="qty" data-k="${k}" value="${i.qty}" ${i.done?"disabled":""}></div>
-    <div class="rsbtns">${i.done?`${i.sent?"":`<button class="btn small ghost" data-act="woUndo" data-k="${k}">Not made</button>`}${send}`:`<button class="btn small" data-act="woMade" data-k="${k}">Made</button>`}
-      <button class="x" data-act="woDel" data-k="${k}" aria-label="Take ${esc(woName(i)||"this item")} off the work order">×</button></div></div>`}
-function woHtml(){const w=WO(),L=w.items,left=L.filter(i=>!i.done),made=L.length-left.length,pcs=left.reduce((a,i)=>a+i.qty,0);
-  return `<div class="rsbar"><p style="margin:0">Your list of what to make. Add items from <b>To restock</b> or <b>All stock</b>, or type your own below. Tick them off as you make them, then add them to Shopify's stock in one tap.</p></div>
-  ${L.length?`<p class="muted"><strong style="color:var(--ink)" id="woSum">${left.length?`${left.length} item${left.length===1?"":"s"}, ${pcs} to make`:"All made"}</strong>${made?` · ${made} done`:""} · started ${fmtDate(w.at)}</p>
-    <div class="rslist">${[...left,...L.filter(i=>i.done)].map(woRow).join("")}</div>`:`<div class="empty"><b>Nothing on the work order</b>Add items from To restock, or type one below.</div>`}
-  <datalist id="woNames">${STOCK?STOCK.v.map(x=>`<option value="${esc(rsName(x))}">`).join(""):""}</datalist>
-  <div class="add-row" style="margin-top:12px"><button class="add" data-act="woNew">+ Add an item</button>
-    ${L.length?`<button class="add" data-act="woCopy">Copy list</button>${made?`<button class="add" data-act="woClear">Clear made items</button>`:""}<button class="add" data-act="woReset">${view.woReset?"Tap again to empty the list":"Start a new work order"}</button>`:""}</div>`}
 function renderRestock(){
   const c=rsCfg(),k=view.rst||"now",R=rsLists(),L=rsShown();
   const opt=(a,b,v,f)=>Array.from({length:b-a+1},(_,i)=>a+i).map(i=>`<option value="${i}" ${i===v?"selected":""}>${f(i)}</option>`).join("");
   const head=`<div class="pagehead"><div><h1>Inventory</h1><div class="muted">${RS.busy?"Checking Shopify stock…":STOCK?`Stock checked ${ago(STOCK.at)}`:"Stock not checked yet"}</div></div>
-    <div class="runacts">${STOCK&&L.length&&k==="now"?`<button class="btn ghost" data-act="woAll">Add all to work order</button>`:""}${STOCK&&L.length&&k!=="skip"&&k!=="all"&&k!=="wo"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
+    <div class="runacts">${STOCK&&L.length&&k!=="skip"&&k!=="all"?`<button class="btn ghost" data-act="rsCopy">Copy list</button>`:""}<button class="btn" data-act="rsCheck" ${RS.busy?"disabled":""}>Check stock now</button></div></div>
     ${RS.err?`<div class="banner"><span>${esc(RS.err)}${STOCK?" Showing the last stock check.":""}</span></div>`:""}`;
-  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"||f==="mat"?"":f==="wo"?(woLeft()?` · ${woLeft()}`:""):` · ${R[f].length}`}</button>`;
-  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${chip("wo","Work order")}${R.slow.length||k==="slow"?chip("slow","Low, not selling"):""}${chip("all","All stock")}${R.skip.length||k==="skip"?chip("skip","Not restocking"):""}${chip("count","Stock count")}${chip("mat","Materials")}</div>`;
-  if(k==="wo")return head+chips+woHtml();
-  if(!STOCK)return head+chips+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
+  if(!STOCK)return head+`<div class="empty"><b>${RS.busy?"Checking your stock":"No stock figures yet"}</b>${RS.busy?"This takes a few seconds.":"Press Check stock now to read your stock from Shopify."}</div>`;
+  const chip=(f,l)=>`<button class="chip" data-act="rsTab" data-f="${f}" aria-pressed="${k===f}">${l}${f==="count"||f==="mat"?"":` · ${R[f].length}`}</button>`;
+  const chips=`<div class="chips" role="group" aria-label="Which items">${chip("now","To restock")}${R.slow.length||k==="slow"?chip("slow","Low, not selling"):""}${chip("all","All stock")}${R.skip.length||k==="skip"?chip("skip","Not restocking"):""}${chip("count","Stock count")}${chip("mat","Materials")}</div>`;
   if(k==="count")return head+chips+ccHtml();
   if(k==="mat")return head+chips+matHtml();
   const hint={now:"Low in stock and selling, or needed for an open order.",slow:`Low in stock, but none sold in the last ${stDays()} days. Add the ones you want to make.`,all:"Every item Shopify counts stock for.",skip:"Items you've chosen not to restock, such as made-to-order ones."}[k];
@@ -1800,7 +1775,7 @@ async function rsAdd(x,made){
     if(!r||er)throw {message:er||"nothing came back"};
     x.on=to;rsSet(x.id,{n:null});view.rsDone=null;
     try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
-    toast(`${made} added. Shopify now has ${to}`);return true;
+    toast(`${made} added. Shopify now has ${to}`);
   }catch(e){const msg=String((e&&e.message)||"").replace(/^Mutation failed with \d+ error\(s\):\s*-?\s*/i,"").trim();toast("Stock not updated. "+(msg?"Shopify said: "+msg:"Try again shortly."))}
   finally{RS.write=false;if(view.page==="restock")rsDraw()}
 }
@@ -1837,11 +1812,6 @@ main.addEventListener("input",e=>{
     rsSet(x.id,{[el.dataset.rs]:v>0?v:null});
     if(el.dataset.rs==="to"){const mk=[...main.querySelectorAll('[data-rs="n"]')].find(i=>i.dataset.id===x.id);if(mk)mk.value=rsMake(x)}
     rsTotals();return}
-  if(el.dataset.wo){const i=woFind(el.dataset.k);if(!i)return;
-    if(el.dataset.wo==="qty"){i.qty=Math.max(1,Math.round(n(el.value))||1);const L=WO().items.filter(x=>!x.done),s=document.getElementById("woSum");if(s&&L.length)s.textContent=`${L.length} item${L.length===1?"":"s"}, ${L.reduce((a,x)=>a+x.qty,0)} to make`}
-    else{i.name=el.value;const x=STOCK&&STOCK.v.find(s=>rsName(s).toLowerCase()===el.value.trim().toLowerCase());   // picked from your stock: it's linked to Shopify
-      if(x&&!woHas(x.id)){Object.assign(i,{id:x.id,name:x.p,var:x.t||"",sku:x.sku||"",img:x.img||""});save();rsDraw();return}}
-    save();return}
   if(el.dataset.rscfg){rsSave({[el.dataset.rscfg]:+el.value});runRefresh(`[data-rscfg="${el.dataset.rscfg}"]`);return}
   if(view.page==="running"||view.page==="restock")return;
   if(!o)return;
@@ -1950,18 +1920,7 @@ function act(a,b){
     case "chased":{const o=cur();if(!o)break;o.chasedAt=today();addLog(o,"Followed up on the quote");saveNow();render();toast(`Noted. ${o.num} will come up again in ${CHASE_DAYS} days if there's still no answer.`);break}
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
-    case "rsTab":view.rst=b.dataset.f;view.rsDone=null;view.woReset=false;render();break;
-    case "woPut":{const x=rsFind(b.dataset.id);if(!x)break;if(woHas(x.id)){toast("Already on the work order");break}const q=rsItem(x).n||(rsLow(x)?rsMake(x):1);woAdd(x,q);save();rsDraw();toast(`${q} × ${rsName(x)} added to the work order`);break}
-    case "woAll":{let a=0;rsShown().forEach(x=>{if(!woHas(x.id)){woAdd(x,rsMake(x));a++}});save();rsDraw();toast(a?`${a} item${a===1?"":"s"} added to the work order`:"They're all on the work order already");break}
-    case "woNew":{woAdd(null,1);save();rsDraw();const L=[...document.querySelectorAll('[data-wo="name"]')];L[L.length-1]?.focus();break}
-    case "woMade":{const i=woFind(b.dataset.k);if(!i)break;if(!i.id&&!i.name.trim()){toast("Type what it is first");break}i.done=true;i.madeAt=today();save();rsDraw();toast(i.id?`Made. Add ${i.qty} to Shopify stock when you're ready`:"Ticked off");break}
-    case "woUndo":{const i=woFind(b.dataset.k);if(!i)break;if(i.sent){toast("Already added to Shopify stock, so it stays made");break}i.done=false;delete i.madeAt;save();rsDraw();break}
-    case "woDel":{const w=WO();w.items=w.items.filter(i=>i.k!==b.dataset.k);save();rsDraw();break}
-    case "woShop":{const i=woFind(b.dataset.k),x=i&&rsFind(i.id);if(!x)break;rsAdd(x,i.qty).then(ok=>{if(ok){i.sent=true;save();rsDraw()}});break}
-    case "woClear":{const w=WO();w.items=w.items.filter(i=>!i.done);save();rsDraw();toast("Made items cleared");break}
-    case "woReset":if(!view.woReset){view.woReset=true;rsDraw();setTimeout(()=>{if(view.woReset){view.woReset=false;if(view.page==="restock"&&view.rst==="wo")rsDraw()}},5000);break}
-      view.woReset=false;db.settings.workOrder={at:today(),items:[]};save();rsDraw();toast("Work order emptied");break;
-    case "woCopy":{const L=WO().items;try{navigator.clipboard.writeText(`Work order, ${fmtDate(WO().at)}\n`+L.map(i=>`${i.done?"✓":"☐"} ${i.qty} × ${woName(i)}${i.sku?` (${i.sku})`:""}`).join("\n")).then(()=>toast("Work order copied"),()=>toast("Couldn't copy the list."))}catch(_){toast("Couldn't copy the list.")}break}
+    case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
     case "rsSet":view.rsset=!view.rsset;break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}
