@@ -52,9 +52,8 @@ public class WidgetList extends RemoteViewsService {
         for (int id : new int[]{R.id.tag_plain, R.id.tag_soon, R.id.tag_late}) v.setViewVisibility(id, id == show ? View.VISIBLE : View.GONE);
         v.setTextViewText(show, "Make " + s.make);
         v.setTextViewText(R.id.what, s.name);
-        v.setTextViewText(R.id.size, s.size);
-        v.setViewVisibility(R.id.size, s.size.isEmpty() ? View.GONE : View.VISIBLE);
-        v.setTextViewText(R.id.who, Math.max(0, s.stock) + " in stock" + (s.need > 0 ? " · " + s.need + " for open orders" : ""));
+        v.setViewVisibility(R.id.size, View.GONE);
+        v.setTextViewText(R.id.who, (s.size.isEmpty() ? "" : s.size + " · ") + Math.max(0, s.stock) + " in stock" + (s.need > 0 ? " · " + s.need + " for open orders" : ""));
         Bitmap pic = withPic && !s.pic.isEmpty() ? Pictures.get(c, s.pic) : null;
         if (pic != null) v.setImageViewBitmap(R.id.pic, pic);
         else v.setImageViewResource(R.id.pic, 0);
@@ -72,10 +71,9 @@ public class WidgetList extends RemoteViewsService {
             for (int id : new int[]{R.id.tag_plain, R.id.tag_soon, R.id.tag_late}) v.setViewVisibility(id, id == show ? View.VISIBLE : View.GONE);
             v.setTextViewText(show, tag);
             v.setTextViewText(R.id.what, o.title());
-            v.setTextViewText(R.id.size, o.size);
-            v.setViewVisibility(R.id.size, o.size.isEmpty() ? View.GONE : View.VISIBLE);
+            v.setViewVisibility(R.id.size, View.GONE);   // the size goes on the second line, so each row is two lines
             String stage = o.status.equals("making") ? " · In progress" : o.status.equals("ready") ? " · Ready" : o.status.equals("deposit") ? " · Deposit paid" : o.status.equals("enquiry") ? " · Enquiry" : "";
-            v.setTextViewText(R.id.who, (o.who.isEmpty() ? "" : o.who + " · ") + o.num + stage);
+            v.setTextViewText(R.id.who, (o.size.isEmpty() ? "" : o.size + " · ") + (o.who.isEmpty() ? "" : o.who + " · ") + o.num + stage);
             Bitmap pic = withPic ? Pictures.get(c, o.pic) : null;
             if (pic == null && withPic) pic = Pictures.outline(c, o);
             if (pic != null) v.setImageViewBitmap(R.id.pic, pic);
