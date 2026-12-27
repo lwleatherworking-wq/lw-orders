@@ -190,6 +190,11 @@ public class PhoneTest extends Instrumentation {
 
         int[] at = new int[2];
         for (String[] w : new String[][]{{"Test Wallet", "yes"}, {"Test Strap", "yes"}}) {
+            if (find(v[0], w[0]) == null) {   // further down than the widget shows: scroll to it, as you would
+                android.widget.ListView lv = v[0].findViewById(R.id.list);
+                runOnMainSync(() -> lv.setSelection(3));
+                appears(v[0], w[0]);
+            }
             View r = find(v[0], w[0]);
             while (r != null && r.getId() != R.id.row) r = (View) r.getParent();
             android.widget.ImageView im = r == null ? null : r.findViewById(R.id.pic);
@@ -220,6 +225,7 @@ public class PhoneTest extends Instrumentation {
         Pictures.fetch(c, all, "");
         check(Pictures.get(c, real.pic) != null && Pictures.get(c, real.pic).getWidth() == 128, "couldn't fetch a shop picture");
 
+        { android.widget.ListView lv = v[0].findViewById(R.id.list); runOnMainSync(() -> lv.setSelection(0)); appears(v[0], "Test Wallet"); Thread.sleep(800); }
         View row = find(v[0], "Test Wallet");
         row.getLocationOnScreen(at);
         getUiAutomation().executeShellCommand("input tap " + (at[0] + 30) + " " + (at[1] + row.getHeight() / 2)).close();   // a real touch
