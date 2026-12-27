@@ -1563,7 +1563,12 @@ const KEY_STOCK="lwOrders.stock.v1",RS={busy:false,err:null,tried:false,write:fa
 let STOCK=null;try{STOCK=JSON.parse(localStorage.getItem(KEY_STOCK)||"null")}catch(_){}
 if(!STOCK||!Array.isArray(STOCK.v))STOCK=null;
 const rsCfg=()=>({at:1,to:3,items:{},...(db.settings.restock||{})});
-function rsSave(p){db.settings.restock={...rsCfg(),...p};save()}
+function rsSave(p){db.settings.restock={...rsCfg(),...p};rsSnap();save()}
+// A copy of the To restock list, in your order, for the phone's widget
+function rsSnap(){if(!STOCK||!db)return;
+  const items=rsLists().now.slice(0,40).map(x=>({id:x.id,p:x.p,t:x.t||"",n:rsMake(x),on:rsShelf(x),com:x.com||0,img:x.img||""}));
+  const c=db.settings.restock||{},s={at:STOCK.at,items};if(JSON.stringify(c.snap)===JSON.stringify(s))return;
+  db.settings.restock={...c,snap:s};save()}
 function rsSet(id,p){const c=rsCfg(),it={...(c.items[id]||{}),...p};Object.keys(it).forEach(k=>{if(it[k]==null)delete it[k]});
   const items={...c.items};if(Object.keys(it).length)items[id]=it;else delete items[id];rsSave({items})}
 const rsItem=x=>rsCfg().items[x.id]||{};
@@ -1582,10 +1587,16 @@ function rsLists(){
     if(it.n)now.push(x);else if(it.off)skip.push(x);
     else if(rsLow(x))(x.sold>0||x.com>0||!STOCK.sales?now:slow).push(x)});
   now.sort((a,b)=>(b.com>rsShelf(b))-(a.com>rsShelf(a))||n(b.sold)-n(a.sold)||rsSpare(a)-rsSpare(b)||rsName(a).localeCompare(rsName(b)));
+  // Your own order once you've moved things: newly low items join at the bottom
+  const ord=rsCfg().order||[];if(ord.length){const pos=new Map(ord.map((id,i)=>[id,i]));now.sort((a,b)=>(pos.has(a.id)?pos.get(a.id):1e9)-(pos.has(b.id)?pos.get(b.id):1e9))}
   return {now,slow,skip,all};
 }
 function rsShown(){const k=view.rst||"now",q=(view.rsq||"").trim().toLowerCase(),L=rsLists()[k]||[];
   return k==="all"&&q?L.filter(x=>(rsName(x)+" "+x.sku).toLowerCase().includes(q)):L}
+function rsMove(id,d){const ids=rsLists().now.map(x=>x.id),i=ids.indexOf(id),j=i+d;if(i<0||j<0||j>=ids.length)return;
+  ids.splice(j,0,ids.splice(i,1)[0]);const seen=new Set(ids);
+  rsSave({order:[...ids,...(rsCfg().order||[]).filter(x=>!seen.has(x))].slice(0,500)});   // keeps the place of anything off the list for now
+  rsDraw();const b=[...document.querySelectorAll(`[data-act="rsMove"][data-d="${d}"]`)].find(x=>x.dataset.id===id);if(b&&!b.disabled)b.focus()}
 function rsDraw(){const y=window.scrollY;render();window.scrollTo(0,y)}
 const rsSum=L=>{const t=L.reduce((a,x)=>a+rsMake(x),0);return `${L.length} item${L.length===1?"":"s"}, ${t} to make`};
 function rsTotals(){const e=document.getElementById("rsSum");if(e)e.textContent=rsSum(rsShown())}
@@ -1621,7 +1632,10 @@ function renderRestock(){
     <p>Best sellers are topped up to about a month of sales if that's more. Type in Keep to set your own level for an item, or in Make to change how many.</p></div></details>
   ${k==="all"?`<p><input class="search" type="search" id="rsSearch" placeholder="Search items or SKU" aria-label="Search stock" value="${esc(view.rsq||"")}"></p>`:""}
   <p class="muted">${k==="now"||k==="slow"?`<strong id="rsSum" style="color:var(--ink)">${rsSum(L)}</strong>. `:""}${hint}</p>
-  ${L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
+  ${k==="now"&&L.length>1?`<p class="rsordbar">${view.rsSort&&(c.order||[]).length?`<button class="btn ghost small" data-act="rsReset">Sort by need</button>`:""}<button class="btn ghost small" data-act="rsSort" aria-pressed="${!!view.rsSort}">${view.rsSort?"Done":"Change order"}</button></p>`:""}
+  ${k==="now"&&view.rsSort&&L.length?`<p class="hint">Use the arrows to put them in the order you'll make them. The widget on your phone shows them in this order too.</p><ol class="rsord">${L.map((x,i)=>`<li>${x.img?`<img alt="" loading="lazy" src="${esc(picAt(x.img,120))}">`:"<span></span>"}<span><b>${esc(x.p)}</b>${x.t?` <span class="var">${esc(x.t)}</span>`:""}<small>Make ${rsMake(x)} · ${rsShelf(x)} in stock</small></span>
+      <button data-act="rsMove" data-id="${esc(x.id)}" data-d="-1" aria-label="Move ${esc(rsName(x))} up" ${i?"":"disabled"}>↑</button><button data-act="rsMove" data-id="${esc(x.id)}" data-d="1" aria-label="Move ${esc(rsName(x))} down" ${i<L.length-1?"":"disabled"}>↓</button></li>`).join("")}</ol>`
+  :L.length?`<div class="rslist">${L.map(x=>rsRow(x,k)).join("")}</div>`:`<div class="empty"><b>${none}</b></div>`}
   ${k==="now"&&(STOCK.loose||STOCK.untracked||!STOCK.sales)?`<p class="hint" style="margin-top:14px">${[!STOCK.sales?"Sales figures couldn't be read, so every low item is listed here.":"",STOCK.loose?`${STOCK.loose} more sold in ${stDays()} days weren't linked to a shop item (custom orders, or Etsy items that don't match), so they aren't counted here.`:"",STOCK.untracked?`${STOCK.untracked} item option${STOCK.untracked===1?" isn't":"s aren't"} checked because Shopify isn't counting their stock.`:""].filter(Boolean).join(" ")}</p>`:""}`;
 }
 /* ---------- Materials: leather by area, everything else by count, against what open orders need ---------- */
@@ -1751,7 +1765,7 @@ async function loadStock(manual){
       sales=true;days=r.days;loose=r.loose;const by=new Map(v.map(x=>[x.id,x]));
       r.sold.forEach(([id,q])=>{const x=by.get(String(id));if(x)x.sold=q})
     }catch(e){console.error(e)}
-    STOCK={at:new Date().toISOString(),v,u,untracked,loose,sales,days};RS.err=null;
+    STOCK={at:new Date().toISOString(),v,u,untracked,loose,sales,days};RS.err=null;rsSnap();
     try{localStorage.setItem(KEY_STOCK,JSON.stringify(STOCK))}catch(_){}
     if(manual)toast("Stock checked");
   }catch(e){RS.err="Couldn't check stock. "+(SYNC_MSG[e&&e.code]&&e.code!=="tool_error"?SYNC_MSG[e.code]:(e&&e.message)||"Try again shortly.")}
@@ -1920,7 +1934,10 @@ function act(a,b){
     case "chased":{const o=cur();if(!o)break;o.chasedAt=today();addLog(o,"Followed up on the quote");saveNow();render();toast(`Noted. ${o.num} will come up again in ${CHASE_DAYS} days if there's still no answer.`);break}
     case "histView":view.hv=b.dataset.f;render();break;
     case "histMonth":view.hm=b.dataset.k;render();break;
-    case "rsTab":view.rst=b.dataset.f;view.rsDone=null;render();break;
+    case "rsTab":view.rst=b.dataset.f;view.rsDone=null;view.rsSort=false;render();break;
+    case "rsSort":view.rsSort=!view.rsSort;rsDraw();break;
+    case "rsMove":rsMove(b.dataset.id,+b.dataset.d);break;
+    case "rsReset":rsSave({order:[]});rsDraw();toast("Back to sorting by need");break;
     case "rsSet":view.rsset=!view.rsset;break;
     case "rsCheck":loadStock(true);break;
     case "rsFlag":{const x=rsFind(b.dataset.id);if(!x)break;rsSet(x.id,{off:null,n:rsMake(x)});rsDraw();toast("Added to your restock list");break}

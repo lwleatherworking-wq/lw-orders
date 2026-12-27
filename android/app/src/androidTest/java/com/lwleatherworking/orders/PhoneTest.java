@@ -195,6 +195,23 @@ public class PhoneTest extends Instrumentation {
             android.widget.ImageView im = r == null ? null : r.findViewById(R.id.pic);
             check(im != null && (im.isShown() && im.getDrawable() != null) == !w[1].isEmpty(), "picture on " + w[0]);
         }
+        // The restock list: tap Restock at the top, then back to Orders
+        Orders.store(c).edit().putString("restock", "{\"at\":\"" + java.time.Instant.now().toString() + "\",\"items\":[{\"id\":\"9\",\"name\":\"Test Noir Belt\",\"size\":\"\",\"make\":3,\"stock\":0,\"need\":0,\"pic\":\"\"},{\"id\":\"8\",\"name\":\"Test Hose Belt\",\"size\":\"L\",\"make\":2,\"stock\":2,\"need\":1,\"pic\":\"\"}]}").commit();
+        OrdersWidget.redraw(c);
+        check(appears(v[0], "Restock · 2"), "no Restock button at the top");
+        View rb = find(v[0], "Restock · 2");
+        rb.getLocationOnScreen(at);
+        getUiAutomation().executeShellCommand("input tap " + (at[0] + rb.getWidth() / 2) + " " + (at[1] + rb.getHeight() / 2)).close();
+        check(appears(v[0], "2 to restock"), "tapping Restock didn't show the restock list");
+        check(appears(v[0], "Test Noir Belt") && find(v[0], "Make 3") != null && find(v[0], "1 for open orders") != null && find(v[0], "Stock checked") != null, "the restock list is missing something");
+        check(find(v[0], "Test Wallet") == null, "orders still show on the restock list");
+        Thread.sleep(1000);
+        picture("2c-restock.png");
+        View ob = find(v[0], "Orders · ");
+        ob.getLocationOnScreen(at);
+        getUiAutomation().executeShellCommand("input tap " + (at[0] + ob.getWidth() / 2) + " " + (at[1] + ob.getHeight() / 2)).close();
+        check(appears(v[0], "44 orders") && appears(v[0], "Test Wallet"), "tapping Orders didn't bring the orders back");
+        Thread.sleep(1500);
         // A real picture from the shop's own site
         Orders.Order real = new Orders.Order();
         real.pic = Pictures.SHOP + "s/files/1/0950/6262/2545/files/CarloCase1.webp?v=1784723599";

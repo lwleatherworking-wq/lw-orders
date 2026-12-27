@@ -78,7 +78,7 @@ final class Orders {
             h.setInstanceFollowRedirects(false);
             h.setRequestProperty("Cookie", cookie);
             int code = h.getResponseCode();
-            if (code == 401) { p.edit().putString("state", "signin").putString("list", "[]").putString("clock", "").apply(); return fresh; }
+            if (code == 401) { p.edit().putString("state", "signin").putString("list", "[]").putString("clock", "").putString("restock", "").apply(); return fresh; }
             if (code != 200) { p.edit().putString("state", "late").apply(); return fresh; }
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             try (InputStream in = h.getInputStream()) {
@@ -89,6 +89,7 @@ final class Orders {
             JSONObject all = new JSONObject(new String(out.toByteArray(), StandardCharsets.UTF_8));
             p.edit().putString("chase", all.optJSONArray("chase") == null ? "[]" : all.getJSONArray("chase").toString()).apply();
             p.edit().putString("clock", all.isNull("clock") ? "" : all.optJSONObject("clock") == null ? "" : all.getJSONObject("clock").toString()).apply();
+            p.edit().putString("restock", all.optJSONObject("restock") == null ? "" : all.getJSONObject("restock").toString()).apply();
             p.edit().putString("list", list.toString()).putString("state", "ok").putLong("at", System.currentTimeMillis()).apply();
 
             boolean first = !p.contains("seen");   // the first look only notes what's there
@@ -96,12 +97,48 @@ final class Orders {
             for (Order o : saved(c))
                 if (!o.key.isEmpty() && seen.add(o.key) && !first && o.status.equals("new")) fresh.add(o);
             p.edit().putStringSet("seen", seen).apply();
-            Pictures.fetch(c, saved(c), cookie);
+            List<String> more = new ArrayList<>();
+            for (Stock s : restock(c)) if (!s.pic.isEmpty()) more.add(s.pic);
+            Pictures.fetch(c, saved(c), more, cookie);
         } catch (Exception e) {
             p.edit().putString("state", "late").apply();
         } finally {
             if (h != null) h.disconnect();
         }
         return fresh;
+    }
+
+    /** One item on the To restock list, in the order you set in the app. */
+    static final class Stock {
+        String id = "", name = "", size = "", pic = "";
+        int make, stock, need;
+    }
+
+    static List<Stock> restock(Context c) {
+        List<Stock> out = new ArrayList<>();
+        try {
+            String s = store(c).getString("restock", "");
+            if (s.isEmpty()) return out;
+            JSONArray a = new JSONObject(s).optJSONArray("items");
+            for (int i = 0; a != null && i < a.length(); i++) {
+                JSONObject x = a.getJSONObject(i);
+                Stock k = new Stock();
+                k.id = x.optString("id"); k.name = x.optString("name"); k.size = x.optString("size");
+                k.make = x.optInt("make"); k.stock = x.optInt("stock"); k.need = x.optInt("need");
+                String pic = x.optString("pic");
+                k.pic = pic.startsWith(Pictures.SHOP) ? pic : "";
+                out.add(k);
+            }
+        } catch (JSONException e) { /* shows as empty */ }
+        return out;
+    }
+
+    /** When the app last checked stock for that list, or 0 if it never has. */
+    static long restockAt(Context c) {
+        try {
+            String s = store(c).getString("restock", "");
+            if (s.isEmpty()) return 0;
+            return java.time.Instant.parse(new JSONObject(s).optString("at")).toEpochMilli();
+        } catch (Exception e) { return 0; }
     }
 }

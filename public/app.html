@@ -536,6 +536,11 @@ h1 .tip,h2 .tip{position:relative;margin-left:9px;vertical-align:middle;font-fam
 .rsbar{display:flex;flex-wrap:wrap;gap:10px 22px;align-items:end;background:var(--panel);padding:14px 16px;margin-bottom:14px}
 .rsbar>div{flex:0 1 220px}.rsbar select{min-height:40px}
 .rsbar p{margin:0;flex:1 1 260px;font-size:.85rem;color:var(--muted)}
+.rsordbar{display:flex;gap:8px;justify-content:flex-end;margin:0 0 10px}.rsord{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
+.rsord li{display:grid;grid-template-columns:44px minmax(0,1fr) 44px 44px;gap:10px;align-items:center;background:var(--panel);padding:6px 8px;border-radius:6px}
+.rsord img,.rsord li>span:first-child{width:44px;height:44px;border-radius:5px;object-fit:cover;background:color-mix(in srgb,var(--ink) 5%,transparent)}
+.rsord b{font-weight:600}.rsord small{display:block;color:var(--muted);font-size:.82rem}.rsord li>span{min-width:0;overflow-wrap:anywhere}
+.rsord button{background:transparent;border:1px solid var(--line);border-radius:6px;min-height:44px;font-size:1.1rem;color:var(--ink)}.rsord button:disabled{opacity:.25}
 .rslist{display:flex;flex-direction:column;gap:8px}
 .rs{display:grid;grid-template-columns:minmax(0,1fr) 84px 84px auto;gap:12px;align-items:end;background:var(--panel);border-left:4px solid var(--line);padding:12px 14px}
 .rs.out{border-left-color:var(--warn)}.rs.low{border-left-color:var(--flame)}

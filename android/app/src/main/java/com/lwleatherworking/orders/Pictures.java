@@ -44,10 +44,15 @@ final class Pictures {
     }
 
     /** Fetches what's missing for a few seconds at most. Anything left waits for the next refresh. */
-    static void fetch(Context c, List<Orders.Order> orders, String cookie) {
+    static void fetch(Context c, List<Orders.Order> orders, String cookie) { fetch(c, orders, new java.util.ArrayList<>(), cookie); }
+
+    /** The orders' pictures, plus others such as the restock list's, all kept together; anything no longer wanted goes. */
+    static void fetch(Context c, List<Orders.Order> orders, List<String> more, String cookie) {
         folder(c).mkdirs();
         Set<String> want = new HashSet<>(), names = new HashSet<>();
-        for (Orders.Order o : orders) if (!o.pic.isEmpty()) { names.add(file(c, o.pic).getName()); if (!file(c, o.pic).exists()) want.add(o.pic); }
+        List<String> all = new java.util.ArrayList<>(more);
+        for (Orders.Order o : orders) if (!o.pic.isEmpty()) all.add(o.pic);
+        for (String pic : all) { names.add(file(c, pic).getName()); if (!file(c, pic).exists()) want.add(pic); }
         File[] kept = folder(c).listFiles();
         if (kept != null) for (File f : kept) if (!names.contains(f.getName())) f.delete();
         if (want.isEmpty()) return;

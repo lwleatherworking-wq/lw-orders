@@ -16,7 +16,10 @@ import java.util.List;
 
 /** The Home screen widget: open orders in running order. A row opens that order; Open starts the app; the buttons along the bottom open its sections. */
 public class OrdersWidget extends AppWidgetProvider {
-    private static final String REFRESH = "com.lwleatherworking.orders.REFRESH";
+    private static final String REFRESH = "com.lwleatherworking.orders.REFRESH", SHOW = "com.lwleatherworking.orders.SHOW";
+
+    /** Which list the widget shows: your orders, or what to restock. Switched by the two buttons at the top. */
+    static boolean showingRestock(Context c) { return "restock".equals(Orders.store(c).getString("view", "orders")); }
 
     static void redraw(Context c) {
         AppWidgetManager m = AppWidgetManager.getInstance(c);
@@ -38,16 +41,36 @@ public class OrdersWidget extends AppWidgetProvider {
         long at = Orders.store(c).getLong("at", 0);
         List<Orders.Order> orders = Orders.saved(c);   // read once: the count and the rows always come from the same list
         int n = orders.size();
-        boolean out = state.equals("signin");
-        v.setTextViewText(R.id.title, out || at == 0 ? c.getString(R.string.app_name) : c.getResources().getQuantityString(R.plurals.orders, n, n));
-        v.setTextViewText(R.id.when, at == 0 || out ? "" : (state.equals("late") ? "Not updated since " : "Updated ") + when(at));
-        v.setViewVisibility(R.id.when, at == 0 || out ? View.GONE : View.VISIBLE);
-        v.setTextViewText(R.id.empty, c.getString(out ? R.string.widget_signin : at == 0 ? R.string.widget_loading : R.string.widget_none));
+        boolean out = state.equals("signin"), stockView = showingRestock(c) && !out;
+        List<Orders.Stock> stock = Orders.restock(c);
+        long checked = Orders.restockAt(c);
+        if (stockView) {
+            v.setTextViewText(R.id.title, stock.size() + " to restock");
+            v.setTextViewText(R.id.when, checked == 0 ? "" : "Stock checked " + when(checked));
+            v.setViewVisibility(R.id.when, checked == 0 ? View.GONE : View.VISIBLE);
+            v.setTextViewText(R.id.empty, checked == 0 ? "Check stock in the app's Inventory and your restock list shows here" : "Nothing to restock");
+        } else {
+            v.setTextViewText(R.id.title, out || at == 0 ? c.getString(R.string.app_name) : c.getResources().getQuantityString(R.plurals.orders, n, n));
+            v.setTextViewText(R.id.when, at == 0 || out ? "" : (state.equals("late") ? "Not updated since " : "Updated ") + when(at));
+            v.setViewVisibility(R.id.when, at == 0 || out ? View.GONE : View.VISIBLE);
+            v.setTextViewText(R.id.empty, c.getString(out ? R.string.widget_signin : at == 0 ? R.string.widget_loading : R.string.widget_none));
+        }
+        // Orders | Restock, at the top
+        v.setViewVisibility(R.id.views, out ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.view_orders, "Orders" + (at == 0 ? "" : " · " + n));
+        v.setTextViewText(R.id.view_restock, "Restock" + (checked == 0 ? "" : " · " + stock.size()));
+        v.setInt(R.id.view_orders, "setBackgroundResource", stockView ? R.drawable.tag_plain : R.drawable.widget_button);
+        v.setInt(R.id.view_restock, "setBackgroundResource", stockView ? R.drawable.widget_button : R.drawable.tag_plain);
+        v.setTextColor(R.id.view_orders, stockView ? c.getColor(R.color.ink) : 0xFFFFFFFF);
+        v.setTextColor(R.id.view_restock, stockView ? 0xFFFFFFFF : c.getColor(R.color.ink));
+        v.setOnClickPendingIntent(R.id.view_orders, PendingIntent.getBroadcast(c, 20, new Intent(c, OrdersWidget.class).setAction(SHOW).putExtra("view", "orders"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
+        v.setOnClickPendingIntent(R.id.view_restock, PendingIntent.getBroadcast(c, 21, new Intent(c, OrdersWidget.class).setAction(SHOW).putExtra("view", "restock"), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT));
 
         if (Build.VERSION.SDK_INT >= 31) {
             // The rows travel in the same update as the header, so they can never disagree
             RemoteViews.RemoteCollectionItems.Builder rows = new RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1);
-            for (int i = 0; i < orders.size(); i++) rows.addItem(WidgetList.stableId(orders.get(i)), WidgetList.row(c, orders.get(i), i < PICS));
+            if (stockView) for (int i = 0; i < stock.size(); i++) rows.addItem(WidgetList.stableId(stock.get(i)), WidgetList.row(c, stock.get(i), i < PICS));
+            else for (int i = 0; i < orders.size(); i++) rows.addItem(WidgetList.stableId(orders.get(i)), WidgetList.row(c, orders.get(i), i < PICS));
             v.setRemoteAdapter(R.id.list, rows.build());
         } else {
             v.setRemoteAdapter(R.id.list, new Intent(c, WidgetList.class));
@@ -106,6 +129,7 @@ public class OrdersWidget extends AppWidgetProvider {
     @Override
     public void onReceive(Context c, Intent i) {
         if (REFRESH.equals(i.getAction())) refresh(c);
+        else if (SHOW.equals(i.getAction())) { Orders.store(c).edit().putString("view", "restock".equals(i.getStringExtra("view")) ? "restock" : "orders").commit(); redraw(c); }
         else super.onReceive(c, i);
     }
 

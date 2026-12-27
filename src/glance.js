@@ -18,7 +18,7 @@ export async function glance(env) {
       json_extract(body,'$.customer.name') AS who, json_extract(body,'$.shopify.id') AS shop, json_extract(body,'$.shopify.items') AS items, json_extract(body,'$.shopify.total') AS total, json_extract(body,'$.shopify.fulfilledSeen') AS sent, json_array_length(body,'$.extras') AS extras
       FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.status') NOT IN ${CLOSED}`).all(),
     env.DB.prepare("SELECT json_extract(body,'$.shopify.id') AS shop FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.shopify.id') IS NOT NULL").all(),
-    env.DB.prepare("SELECT json_extract(body,'$.sync') AS sync, json_extract(body,'$.settings.running') AS running FROM docs WHERE id = 'meta'").first()]);
+    env.DB.prepare("SELECT json_extract(body,'$.sync') AS sync, json_extract(body,'$.settings.running') AS running, json_extract(body,'$.settings.restock.snap') AS snap FROM docs WHERE id = 'meta'").first()]);
   const sync = JSON.parse(metaRow?.sync || "{}"), run = JSON.parse(metaRow?.running || "{}");
   let open = null, live = true;
   try { const r = await gql(env, OPEN, { q: "fulfillment_status:unfulfilled OR fulfillment_status:partial" }); open = r.data?.orders?.nodes ?? null; } catch (e) { console.error(e); }
@@ -73,5 +73,11 @@ export async function glance(env) {
       .map(q => ({ id: q.id, num: "Q-" + String(q.num || "").replace(/^#/, ""), who: (q.who || "").trim(), what: q.item || "", days: Math.round((Date.parse(now) - Date.parse(q.from)) / 864e5) }))
       .sort((a, b) => b.days - a.days).slice(0, 20);
   } catch (e) { console.error(e); }
-  return { live, clock, chase, orders: orders.map(({ item, extras, ...o }) => o) };
+  // The To restock list, in the order you set in the app, as of its last stock check
+  let restock = null;
+  try {
+    const s = JSON.parse(metaRow?.snap || "null"), str = (x, m) => String(x ?? "").slice(0, m);
+    if (s && Array.isArray(s.items)) restock = { at: str(s.at, 40), items: s.items.slice(0, 40).map(x => ({ id: str(x.id, 40), name: str(x.p, 120), size: str(x.t, 80), make: Math.max(0, Math.round(+x.n || 0)), stock: Math.round(+x.on || 0), need: Math.max(0, Math.round(+x.com || 0)), pic: /^https:\/\/cdn\.shopify\.com\//.test(x.img || "") ? str(x.img, 400) : "" })) };
+  } catch (e) { console.error(e); }
+  return { live, clock, chase, restock, orders: orders.map(({ item, extras, ...o }) => o) };
 }

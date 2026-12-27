@@ -67,3 +67,7 @@ test("an order with no picture shows its template's outline", async () => { cons
   await e.DB.prepare("INSERT INTO library (id, name, file, size, info, at, gone) VALUES ('labc1234','W','w.lbrn2',1,?,1,0)").bind(JSON.stringify({ skus: [], prev: { w: 7, h: 8, d: "M0 0L7 8" } })).run();
   const r = Object.fromEntries((await go("/api/glance")).j.orders.map(o => [o.id, o.outline]));
   assert.deepEqual(r, { a: P, b: { w: 7, h: 8, d: "M0 0L7 8" }, c: undefined, d: P, f: P }); });
+test("the widget gets the To restock list in your order", async () => { const { go, put } = await start(); globalThis.fetch = async () => new Response("no", { status: 503 });
+  assert.equal((await go("/api/glance")).j.restock, null);
+  await put("meta", { settings: { restock: { snap: { at: "2026-12-27T10:00:00Z", items: [{ id: "2", p: "Fire Hose Belt", t: "L", n: 2, on: 2, com: 1, img: "https://cdn.shopify.com/a.jpg" }, { id: "1", p: "Noir Belt", t: "", n: 3, on: -1, com: 0, img: "https://evil.example/x.jpg" }] } } } });
+  assert.deepEqual((await go("/api/glance")).j.restock, { at: "2026-12-27T10:00:00Z", items: [{ id: "2", name: "Fire Hose Belt", size: "L", make: 2, stock: 2, need: 1, pic: "https://cdn.shopify.com/a.jpg" }, { id: "1", name: "Noir Belt", size: "", make: 3, stock: -1, need: 0, pic: "" }] }); });

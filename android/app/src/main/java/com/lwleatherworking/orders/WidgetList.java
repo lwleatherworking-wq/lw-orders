@@ -18,20 +18,23 @@ public class WidgetList extends RemoteViewsService {
     private static final class Rows implements RemoteViewsFactory {
         private final Context c;
         private List<Orders.Order> list = new ArrayList<>();
+        private List<Orders.Stock> stock = new ArrayList<>();
+        private boolean restock;
 
         Rows(Context c) { this.c = c; }
 
         @Override public void onCreate() {}
-        @Override public void onDataSetChanged() { list = Orders.saved(c); }
+        @Override public void onDataSetChanged() { restock = OrdersWidget.showingRestock(c); list = restock ? new ArrayList<>() : Orders.saved(c); stock = restock ? Orders.restock(c) : new ArrayList<>(); }
         @Override public void onDestroy() {}
-        @Override public int getCount() { return list.size(); }
+        @Override public int getCount() { return restock ? stock.size() : list.size(); }
         @Override public RemoteViews getLoadingView() { return null; }
         @Override public int getViewTypeCount() { return 1; }
-        @Override public long getItemId(int i) { return i < 0 || i >= list.size() ? i : stableId(list.get(i)); }
+        @Override public long getItemId(int i) { return restock ? (i < 0 || i >= stock.size() ? i : stableId(stock.get(i))) : i < 0 || i >= list.size() ? i : stableId(list.get(i)); }
         @Override public boolean hasStableIds() { return true; }
 
         @Override
         public RemoteViews getViewAt(int i) {
+            if (restock) return i < 0 || i >= stock.size() ? new RemoteViews(c.getPackageName(), R.layout.widget_row) : row(c, stock.get(i), true);
             if (i < 0 || i >= list.size()) return new RemoteViews(c.getPackageName(), R.layout.widget_row);
             return row(c, list.get(i), true);
         }
@@ -39,6 +42,26 @@ public class WidgetList extends RemoteViewsService {
 
     /** One id per order, so a row is never mistaken for the one that stood there before. */
     static long stableId(Orders.Order o) { return ((long) o.id.hashCode() << 32) ^ (o.num.hashCode() & 0xFFFFFFFFL); }
+
+    static long stableId(Orders.Stock s) { return ((long) ("restock:" + s.id).hashCode() << 32) ^ 0x5EEDL; }
+
+    /** One item to restock: how many to make, then what it is and how many are on the shelf. A tap opens Inventory. */
+    static RemoteViews row(Context c, Orders.Stock s, boolean withPic) {
+        RemoteViews v = new RemoteViews(c.getPackageName(), R.layout.widget_row);
+        int show = s.stock <= 0 || s.need > s.stock ? R.id.tag_late : R.id.tag_plain;   // none left, or not enough for open orders
+        for (int id : new int[]{R.id.tag_plain, R.id.tag_soon, R.id.tag_late}) v.setViewVisibility(id, id == show ? View.VISIBLE : View.GONE);
+        v.setTextViewText(show, "Make " + s.make);
+        v.setTextViewText(R.id.what, s.name);
+        v.setTextViewText(R.id.size, s.size);
+        v.setViewVisibility(R.id.size, s.size.isEmpty() ? View.GONE : View.VISIBLE);
+        v.setTextViewText(R.id.who, Math.max(0, s.stock) + " in stock" + (s.need > 0 ? " · " + s.need + " for open orders" : ""));
+        Bitmap pic = withPic && !s.pic.isEmpty() ? Pictures.get(c, s.pic) : null;
+        if (pic != null) v.setImageViewBitmap(R.id.pic, pic);
+        else v.setImageViewResource(R.id.pic, 0);
+        v.setViewVisibility(R.id.pic, pic == null ? View.GONE : View.VISIBLE);
+        v.setOnClickFillInIntent(R.id.row, new Intent().putExtra("page", "products"));
+        return v;
+    }
 
     /** One order's row. Every part is set each time, so nothing is left over from another order. */
     static RemoteViews row(Context c, Orders.Order o, boolean withPic) {
