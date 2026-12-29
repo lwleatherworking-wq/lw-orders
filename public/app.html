@@ -641,6 +641,20 @@ body{touch-action:pan-y pinch-zoom}   /* sideways movement is ours: the phone on
 .draftbtns{display:flex;gap:8px}.btn.flame{background:var(--flame);border-color:var(--flame);color:#fff}
 .clockbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between;margin-top:12px;padding:10px 14px;border-radius:10px;background:color-mix(in srgb,var(--flame) 10%,var(--panel));border:1px solid color-mix(in srgb,var(--flame) 45%,transparent);font-variant-numeric:tabular-nums}
 .clockbar[hidden]{display:none}.cbtns{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.clockb{font-variant-numeric:tabular-nums;white-space:nowrap}
+
+/* Header: your logo half as big again, in the middle */
+.topbar .wrap{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;column-gap:16px}
+.topbar .brand{grid-column:2;grid-row:1;justify-self:center;flex:none}
+.topbar .brand .bt{display:none}
+.topbar #nav{grid-column:1;grid-row:1;justify-self:start;min-width:0}
+.topbar .topactions{grid-column:3;grid-row:1;justify-self:end}
+.brand .logo{width:93px;height:93px}.brand .logo img{width:84px;height:84px}
+@media (min-width:761px) and (max-width:1099px){
+  .topbar .wrap{grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+  .topbar .brand{grid-column:1 / -1;grid-row:1}
+  .topbar #nav{grid-column:1;grid-row:2}
+  .topbar .topactions{grid-column:2;grid-row:2}}
+@media (max-width:760px){.brand .logo{width:66px;height:66px}.brand .logo img{width:60px;height:60px}}
 </style>
 <div class="splash" id="splash" role="status"><img id="splashLogo" alt="LW Leatherworking" src="/logo-1.jpg"><span>Loading your orders…</span></div>
 <div class="announce" id="announce"><div class="wrap">Handmade full-grain leather goods · Norfolk</div></div>
