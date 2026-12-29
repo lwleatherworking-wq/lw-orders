@@ -15,7 +15,7 @@ const lwMail=(()=>{
     const t=l.filter(m=>!m.mine&&m.name&&!shopName.test(m.name)).pop();return t?t.name:l[l.length-1].who}
   function conv(id){
     const l=M.by.get(id);if(!l||!l.length)return null;const last=l[l.length-1],k=M.link.get(id)||{};
-    return{id,msgs:l,last,who:last.who,name:nameOf(l),subject:bare(l[0].subject),hidden:k.hidden===1,filed:k.hidden===2&&(k.ord==="-"||kept(k.ord).length>0),unread:k.hidden!==1&&!last.mine&&last.at>(k.seen||0)}}
+    return{id,msgs:l,last,who:last.who,name:nameOf(l),subject:bare(l[0].subject),hidden:k.hidden===1,dismissed:k.hidden===3,filed:k.hidden===2&&(k.ord==="-"||kept(k.ord).length>0),unread:k.hidden!==1&&!last.mine&&last.at>(k.seen||0)}}
   const all=()=>[...M.by.keys()].map(conv).filter(Boolean).sort((a,b)=>b.last.at-a.last.at);
 
   /* ---- which quote or order? ---- */
@@ -46,8 +46,8 @@ const lwMail=(()=>{
     if(settling||!db||P.mode!=="online"||!M.by.size)return;
     const todo=[];
     for(const c of all()){if(c.hidden)continue;const was=(M.link.get(c.id)||{}).ord||"";if(was==="-"||kept(was).length)continue;
-      const g=guess(c);if(g.o)todo.push({thread:c.id,ord:g.o.id,was,many:1,...(was?{hidden:0}:{})});if(todo.length===40)break}
-    if(!todo.length)return;settling=true;todo.forEach(x=>local(x.thread,{ord:x.ord,...(x.was?{hidden:0}:{})}));
+      const g=guess(c);if(g.o)todo.push({thread:c.id,ord:g.o.id,was,many:1,...(was||c.dismissed?{hidden:0}:{})});if(todo.length===40)break}
+    if(!todo.length)return;settling=true;todo.forEach(x=>local(x.thread,{ord:x.ord,...("hidden" in x?{hidden:0}:{})}));
     try{await lwMailbox.set(todo)}catch(_){todo.forEach(x=>local(x.thread,{ord:x.was}))}finally{setTimeout(()=>{settling=false},3000)}
     draw()}
   const local=(id,p)=>M.link.set(id,{ord:"",hidden:0,seen:0,...(M.link.get(id)||{}),...p});
@@ -75,7 +75,9 @@ const lwMail=(()=>{
     try{const r=await lwMailbox.read(id);M.body.set(id,{t:Object.assign(Object.fromEntries(l.map(m=>[m.id,m.snip])),r.bodies),at:Date.now()})}
     catch(e){M.body.set(id,{t:b?b.t:{},err:true,at:Date.now()})}
     boxes()}
-  function seen(c){if(!c.unread)return;change(c.id,{seen:c.last.at}).then(ok=>{if(ok)renderNav()})}
+  // Reading a reply on a dismissed one brings it back for good
+  const backTo=c=>kept((M.link.get(c.id)||{}).ord).length?2:0;
+  function seen(c){if(!c.unread)return;change(c.id,{seen:c.last.at,...(c.dismissed?{hidden:backTo(c)}:{})}).then(ok=>{if(ok)renderNav()})}
 
   /* ---- drawing ---- */
   // On an order only the email boxes are redrawn, so nothing being typed is disturbed
@@ -141,27 +143,31 @@ const lwMail=(()=>{
     const head=`<div class="pagehead"><h1>Emails</h1></div>`;
     if(!s)return head+`<p class="muted">${esc(M.err||"Checking your emails…")}</p>`;
     if(!s.on&&!M.by.size)return head+`<div class="empty"><b>Customer emails, next to the work they're about</b>Connect Gmail once, and emails match themselves to your quotes and orders.<div style="margin-top:12px"><button class="btn" data-act="mlSetup">Set it up</button></div></div>`;
-    const A=all().map(c=>({c,W:where(c)})),pick=t=>A.filter(x=>!x.c.hidden&&t(x)).map(x=>x.c),un=x=>!x.W.o&&!x.W.none,with1=t=>x=>x.W.os.some(o=>isActive(o)&&t(o));
+    const A=all().map(c=>({c,W:where(c)})),gone=c=>c.hidden||(c.dismissed&&!c.unread),pick=t=>A.filter(x=>!gone(x.c)&&t(x)).map(x=>x.c),un=x=>!x.W.o&&!x.W.none,with1=t=>x=>x.W.os.some(o=>isActive(o)&&t(o));
     // What's here: enquiries not matched yet, quotes and orders still on the go, and anything unread. The rest is on its order
-    const isLive=x=>x.c.unread||un(x)||with1(()=>true)(x)||(x.W.none&&!x.c.filed),open=pick(isLive),filed=pick(x=>!isLive(x)),conf=pick(x=>!x.c.filed&&x.W.o),hid=A.filter(x=>x.c.hidden).map(x=>x.c);
-    const F=[["all","Live",open],["new","Unread",pick(x=>x.c.unread)],["sort","To match",pick(un)],["quo","Quotes",pick(with1(isQ))],["ord","Orders",pick(with1(o=>!isQ(o)))],["conf","To confirm",conf],["done","Finished",filed],["hid","Hidden",hid]],f=F.find(x=>x[0]===view.mf)||F[0],L=(oldest?[...f[2]].reverse():f[2]).slice(0,view.mn||60);
+    const isLive=x=>x.c.unread||un(x)||with1(()=>true)(x)||(x.W.none&&!x.c.filed),open=pick(isLive),filed=pick(x=>!isLive(x)),conf=pick(x=>!x.c.filed&&x.W.o),hid=A.filter(x=>x.c.hidden).map(x=>x.c),dis=A.filter(x=>x.c.dismissed&&!x.c.unread).map(x=>x.c);
+    const F=[["all","Live",open],["new","Unread",pick(x=>x.c.unread)],["sort","To match",pick(un)],["quo","Quotes",pick(with1(isQ))],["ord","Orders",pick(with1(o=>!isQ(o)))],["conf","To confirm",conf],["done","Finished",filed],["dis","Dismissed",dis],["hid","Hidden",hid]],f=F.find(x=>x[0]===view.mf)||F[0],L=(oldest?[...f[2]].reverse():f[2]).slice(0,view.mn||60);
     const sort=`<div class="pagehead"><h1>Emails</h1>${f[2].length>1?`<button class="btn ghost small" data-act="mlSort" aria-label="Sorted by date, ${oldest?"oldest":"newest"} first. Tap to change">${oldest?"↑ Oldest first":"↓ Newest first"}</button>`:""}</div>`;
-    return `${sort}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>f===x||(!["hid","done"].includes(x[0])&&(x[0]!=="conf"||x[2].length))).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
-      ${L.length?`<div class="ml-list">${L.map(c=>`<div class="ml-row${c.unread?" new":""}"><button class="ml-go" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span></button><span class="ml-rb">${chip(c)}${!c.filed&&!c.hidden&&where(c).o?`<button class="btn small" data-act="mlOk" data-id="${esc(c.id)}">Confirm</button>`:""}</span></div>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
+    return `${sort}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>f===x||(!["hid","done","dis"].includes(x[0])&&(x[0]!=="conf"||x[2].length))).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
+      ${L.length?`<div class="ml-list">${L.map(c=>`<div class="ml-row${c.unread?" new":""}"><button class="ml-go" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span></button><span class="ml-rb">${chip(c)}${!c.filed&&!c.hidden&&where(c).o?`<button class="btn small" data-act="mlOk" data-id="${esc(c.id)}">Confirm</button>`:c.dismissed&&!c.unread?`<button class="btn small ghost" data-act="mlBackIn" data-id="${esc(c.id)}">Put back</button>`:!c.hidden&&!where(c).o&&!where(c).none?`<button class="btn small ghost" data-act="mlDis" data-id="${esc(c.id)}">Dismiss</button>`:""}</span></div>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
         :`<div class="empty"><b>${open.length?"Nothing here":A.length?"Nothing live":"No emails yet"}</b>${open.length?"Pick another filter.":A.length?"Emails for finished orders are on the orders themselves. New replies show here until you've read them.":s.last?`Give an enquiry the <strong>Live Enquiries</strong> label in Gmail and it appears here within 10 minutes.`:"Waiting for the first check from Gmail."}</div>`}
-      ${filed.length||hid.length?`<p class="ml-more">${[["done",filed.length,"for finished work"],["hid",hid.length,"hidden"]].filter(x=>x[1]&&f[0]!==x[0]).map(x=>`<button class="lnk" data-act="mlFilter" data-f="${x[0]}">Show ${x[1]} ${x[2]}</button>`).join("")}</p>`:""}`}
+      ${filed.length||hid.length||dis.length?`<p class="ml-more">${[["done",filed.length,"for finished work"],["dis",dis.length,"dismissed"],["hid",hid.length,"hidden"]].filter(x=>x[1]&&f[0]!==x[0]).map(x=>`<button class="lnk" data-act="mlFilter" data-f="${x[0]}">Show ${x[1]} ${x[2]}</button>`).join("")}</p>`:""}`}
   function pageThread(c){return `<button class="back" data-act="mlBack">← Emails</button><div class="ml-page" id="mlThread" data-id="${esc(c.id)}">${thread(c)}</div>`}
   function thread(c){
     const W=where(c),first=(c.name.includes("@")?"":c.name.split(/\s+/)[0]);
     const pick=t=>`<div style="margin-top:12px"><label>${t}</label>${picker(c,W)}</div>`,quote=(cls="")=>`<button class="btn ${cls}" data-act="mlQuote" data-id="${esc(c.id)}">Make a quote</button>`;
     const match=c.hidden?`<p style="margin:0 0 10px">You hid this as not from a customer.</p><button class="btn ghost" data-act="mlShow" data-id="${esc(c.id)}">Put it back</button>`
+      :c.dismissed?`<div class="ml-yes" style="margin:0;padding:0;border:0"><span><b>Dismissed.</b> It came to nothing. If they write again, it comes back by itself.</span><button class="btn" data-act="mlBackIn" data-id="${esc(c.id)}">Put it back</button></div>`
       :W.o?`${c.filed?"":`<div class="ml-yes"><span><b>Is this right?</b> ${W.os.some(isActive)?"It stays on this page until the work's finished.":"This order's finished, so it's kept there and not on this page."}</span><button class="btn" data-act="mlOk" data-id="${esc(c.id)}">Confirm</button></div>`}${linked(c,W)}<details class="more"><summary>Something new?</summary>${quote("ghost")}</details>`
       :W.none?`<p style="margin:0">Kept, but not about a quote or order.</p>${pick("Change to")}`
       :W.ask.length?`<p style="margin:0 0 10px"><b>Which is this about?</b> You can add more than one.</p><div class="ml-ask">${W.ask.length>1&&W.ask.length<=6?`<button class="btn" data-act="mlAll" data-id="${esc(c.id)}">${W.ask.length===2?"Both of these":`All ${W.ask.length} of these`}</button>`:""}${W.ask.slice(0,6).map(o=>`<button class="btn ghost" data-act="mlPick" data-id="${esc(c.id)}" data-o="${esc(o.id)}">${esc(label(o))}</button>`).join("")}</div><details class="more"><summary>None of these</summary>${picker(c,W)}<div style="margin-top:10px">${quote("ghost")}</div></details>`
       :`<p style="margin:0 0 10px"><b>${W.past?`${first?esc(first):"They"} ${first?"has":"have"} ordered before`:"New enquiry"}.</b> ${W.past?"Nothing is open for them now.":"This address isn't on a quote or order yet."}</p>${quote()}${pick("Or add it to one you've made")}`;
     return `<h1>${esc(c.subject)}</h1><p class="muted" style="margin:4px 0 14px;overflow-wrap:anywhere">${c.name!==c.who?esc(c.name)+" · ":""}${esc(c.who)}</p>
       <section class="card">${match}</section>
-      <section class="card" data-conv="${esc(c.id)}">${messages(c)}<div class="ml-a">${links(c)}${c.hidden?"":`<button class="btn ghost" data-act="mlHide" data-id="${esc(c.id)}">Not a customer</button>`}</div></section>`}
+      <section class="card" data-conv="${esc(c.id)}">${messages(c)}<div class="ml-a">${links(c)}${c.hidden||c.dismissed||W.os.some(o=>isActive(o)&&!isQ(o))?"":`<button class="btn ghost" data-act="mlDis" data-id="${esc(c.id)}">Dismiss</button>`}${c.hidden?"":`<button class="btn ghost" data-act="mlHide" data-id="${esc(c.id)}">Not a customer</button>`}</div>${M.asks===c.id&&!c.dismissed?askDrop(c,W):""}</section>`}
+  // Dismissing one with an open quote: the quote can go at the same time
+  const openQ=c=>where(c).os.filter(o=>isActive(o)&&isQ(o));
+  function askDrop(c,W){const Q=openQ(c),t=Q.map(qnum).join(" and ");return `<div class="draftbar" style="margin:14px 0 0;scroll-margin-bottom:90px" id="mlAsk"><span><strong>${esc(t)} ${Q.length===1?"is":"are"} still open.</strong> Close ${Q.length===1?"it":"them"} too?</span><span class="draftbtns"><button class="btn flame" data-act="mlDisQ" data-id="${esc(c.id)}">Dismiss, and ${Q.length===1?"quote":"quotes"} didn't go ahead</button><button class="btn ghost" data-act="mlDisE" data-id="${esc(c.id)}">Just the email</button></span></div>`}
   // On the Orders page
   function banner(){const k=unread().length;return k?`<div class="banner"><span><b>${plural(k,"new customer email")}</b></span><button class="btn small" data-act="mlUnread">Read</button></div>`:""}
 
@@ -195,6 +201,7 @@ const lwMail=(()=>{
   const save1=(id,os,hidden=2,more={})=>change(id,{...more,ord:os.length?[...new Set(os.map(o=>o.id))].slice(0,20).join(","):"-",hidden});
   const names=os=>os.map(o=>isQ(o)?qnum(o):o.num).join(" and ");
   async function confirm1(id){const c=conv(id);if(!c)return;const os=where(c).os;if(!os.length)return;if(await save1(id,os,2,{seen:c.last.at})){toast(`Confirmed. It's with ${names(os)}`);if(view.mail===id)return go({page:"emails",mail:null})}draw()}
+  async function drop1(id){const c=conv(id);if(!c||!await change(id,{hidden:3,seen:c.last.at}))return false;M.asks="";toast("Dismissed. It comes back if they reply.");if(view.mail===id)go({page:"emails",mail:null});else draw();return true}
   async function off1(id,ord){const c=conv(id);if(!c)return;const o=db.orders.find(x=>x.id===ord);const left=where(c).os.filter(x=>x.id!==ord);if(await save1(id,left,left.length?2:0))toast(`Taken off ${o?(isQ(o)?qnum(o):o.num):"that order"}`);draw()}
   async function put(id,ord){
     const c=conv(id),L=ord.split(",").map(x=>db.orders.find(y=>y.id===x)).filter(Boolean),o=L[0];if(!c||(!o&&ord!=="-"))return;
@@ -205,8 +212,8 @@ const lwMail=(()=>{
   async function act(a,b){
     const id=b.dataset.id;
     switch(a){
-      case "mlOpen":go({page:"emails",mail:id});break;
-      case "mlBack":go({page:"emails",mail:null});break;
+      case "mlOpen":M.asks="";go({page:"emails",mail:id});break;
+      case "mlBack":M.asks="";go({page:"emails",mail:null});break;
       case "mlUnread":{const u=unread();go({page:"emails",mail:u.length===1?u[0].id:null,mf:"new"});break}
       case "mlFilter":view.mf=b.dataset.f;view.mn=60;render();break;
       case "mlSort":oldest=!oldest;try{localStorage.setItem(KEY_SORT,oldest?"old":"new")}catch(_){}view.mn=60;render();break;
@@ -216,6 +223,10 @@ const lwMail=(()=>{
       case "mlAll":{const c=conv(id);if(c)put(id,(where(c).ask||[]).map(o=>o.id).join(","));break}
       case "mlOk":confirm1(id);break;
       case "mlOff1":off1(id,b.dataset.o);break;
+      case "mlDis":{const c=conv(id);if(!c)break;if(openQ(c).length){M.asks=id;if(view.page!=="emails"||view.mail!==id)go({page:"emails",mail:id});else boxes();document.getElementById("mlAsk")?.scrollIntoView({block:"nearest"});break}drop1(id);break}
+      case "mlDisE":drop1(id);break;
+      case "mlDisQ":{const c=conv(id);if(!c)break;const Q=openQ(c);if(await drop1(id)){Q.forEach(o=>{o.status="cancelled";if(!o.completed)o.completed=today();addLog(o,"Status: "+STATUS.cancelled+". No answer to the emails")});save();draw();toast(`Dismissed, and ${Q.map(qnum).join(" and ")} marked as didn't go ahead`)}break}
+      case "mlBackIn":{const c=conv(id);if(c&&await change(id,{hidden:backTo(c)})){toast("Back on the list");settle();draw()}break}
       case "mlHide":if(await change(id,{hidden:1})){toast("Hidden. It's still in Gmail.");go({page:"emails",mail:null})}break;
       case "mlShow":if(await change(id,{hidden:0})){toast("Back in your emails");settle();draw()}break;
       case "mlSetup":SET_OPEN.add("mail");go({page:"settings",from:""});document.querySelector('[data-set="mail"]')?.scrollIntoView({block:"start"});break;

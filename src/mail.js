@@ -9,7 +9,7 @@ const MAIL_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS mail_rev ON mail (rev)",
   "CREATE INDEX IF NOT EXISTS mail_thread ON mail (thread)",
   // ord: the quotes and orders it's matched to, with commas between. '' = not matched yet, '-' = you said it doesn't belong to one
-  // hidden: 1 = not from a customer, 2 = confirmed, so it's off the Emails page and lives with its order
+  // hidden: 1 = not from a customer, 2 = confirmed, so it lives with its order, 3 = dismissed: it came to nothing, unless they write again
   "CREATE TABLE IF NOT EXISTS mail_threads (thread TEXT PRIMARY KEY, ord TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS mail_threads_rev ON mail_threads (rev)",
   "CREATE TABLE IF NOT EXISTS mail_facts (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
@@ -93,7 +93,7 @@ export async function setThreads(env, list) {
   await db.batch(keep.map(x => {
     const has = { ord: x.ord !== undefined, hidden: x.hidden !== undefined, seen: Number.isSafeInteger(x.seen) };
     return db.prepare(`INSERT INTO mail_threads (thread, ord, hidden, seen, rev) VALUES (?1, ?2, ?3, ?4, ${NEXT}) ON CONFLICT (thread) DO UPDATE SET rev = excluded.rev${has.ord ? ", ord = excluded.ord" : ""}${has.hidden ? ", hidden = excluded.hidden" : ""}${has.seen ? ", seen = MAX(seen, excluded.seen)" : ""}${x.was === undefined ? "" : " WHERE mail_threads.ord = ?5"}`)
-      .bind(x.thread, has.ord ? x.ord : "", x.hidden === 2 ? 2 : x.hidden ? 1 : 0, has.seen ? x.seen : 0, ...(x.was === undefined ? [] : [x.was]));
+      .bind(x.thread, has.ord ? x.ord : "", [2, 3].includes(x.hidden) ? x.hidden : x.hidden ? 1 : 0, has.seen ? x.seen : 0, ...(x.was === undefined ? [] : [x.was]));
   }));
   return { ok: true };
 }

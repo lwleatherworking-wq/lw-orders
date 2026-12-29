@@ -118,6 +118,12 @@ test("the page shows live work, and finished work only while there's something u
   const x = app(o, mails, [row(1, "", 0), row(2, "q", 2), row(3, "m", 2), row(4, "f", 2), row(5, "f", 0), row(6, "f", 2, 5), row(7, "f,m", 2), row(8, "-", 2)]); await x.look();
   const shown = f => { x.view.mf = f; return [...x.lw.page().matchAll(/data-act="mlOpen" data-id="[0-9a-f]*(\d)"/g)].map(m => +m[1]).sort(); };
   assert.deepEqual(shown("all"), [1, 2, 3, 6, 7]); assert.deepEqual(shown("sort"), [1]); assert.deepEqual(shown("quo"), [2]); assert.deepEqual(shown("ord"), [3, 7]); assert.deepEqual(shown("conf"), [5]); assert.deepEqual(shown("done"), [4, 5, 8]); });
+test("a dismissed enquiry goes, and comes back if they write again or an order is made for them", async () => {
+  const shown = (x, f) => { x.view.mf = f; return (x.lw.page().match(/data-act="mlOpen"/g) || []).length; }, D = { thread: T, ord: "", hidden: 3, seen: Date.now() };
+  let x = app([], [em()], [D]); await x.look(); assert.deepEqual([shown(x, "all"), shown(x, "sort"), shown(x, "dis")], [0, 0, 1]);
+  x = app([], [em()], [{ ...D, seen: 5 }]); await x.look(); assert.deepEqual([shown(x, "all"), shown(x, "dis")], [1, 0]);
+  x = app([{ id: "a", num: "#1001", customer: jo }], [em()], [D]); assert.deepEqual(await x.look(), [{ thread: T, ord: "a", was: "", many: 1, hidden: 0 }]); assert.equal(shown(x, "all"), 1);
+  const { go } = await start(); await go("/api/mail/threads", "POST", { threads: [{ thread: T, hidden: 3 }] }); assert.equal((await go("/api/mail")).j.threads[0].hidden, 3); });
 test("an email's new part is split from what it quotes", () => { const { split } = app([], []).lw._;
   assert.deepEqual([...split("Yes please\n\nOn Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi")], ["Yes please", "On Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi"]);
   assert.equal(split("Ok\nOn Mon, 28 Dec 2026 at 10:00, Leather Working\n<a@b.co> wrote:\n> Hi")[0], "Ok"); assert.equal(split("On Friday I'd like it\nin tan")[1], ""); assert.equal(split("> all quoted")[0], "> all quoted"); });
