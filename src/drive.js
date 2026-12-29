@@ -93,7 +93,7 @@ export async function toDrive(env, fresh = false, now = Date.now()) {
     const text = id && await readBackup(env, id);
     if (!text) throw new DriveError("There was no backup to send.");
     const dir = await folder(db, tok);
-    const day = new Date(now).toISOString().slice(0, 16).replace("T", " ").replace(":", ".");
+    const day = new Date(now).toISOString().slice(0, 19).replace("T", " ").replace(/:/g, ".");   // to the second, so two sends a minute apart never share a name
     const name = `LW Orders backup ${day}.json`;
     const s = await call(tok, "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id", { method: "POST",
       headers: { "content-type": "application/json; charset=UTF-8", "x-upload-content-type": "application/json" }, body: JSON.stringify({ name, parents: [dir], mimeType: "application/json" }) });
