@@ -64,6 +64,7 @@ async function token(env, db) {
 
 async function call(tok, url, init = {}) {
   const r = await fetch(url, { ...init, headers: { authorization: "Bearer " + tok, ...(init.headers || {}) } });
+  if (r.status === 403 && /accessNotConfigured|SERVICE_DISABLED|has not been used/.test(await r.clone().text())) throw new DriveError("The Google Drive API is turned off in the LW Orders Google Cloud project. Turn it on there (APIs & Services, Google Drive API, Enable), then press Send to Drive now.");
   if (r.status === 401 || r.status === 403) throw new DriveError("Google Drive refused the backup. Press Connect Google Drive to link it again.", true);
   if (!r.ok && r.status !== 404) throw new DriveError("Google Drive had a problem. It'll try again tonight.");
   return r;
