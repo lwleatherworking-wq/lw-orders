@@ -76,9 +76,9 @@ test("the Gmail script: labelled enquiries, open customers, contact forms, and n
 const app = (orders, messages, threads = []) => { const sent = [], day = d => new Date(Date.now() + d * DAY).toISOString().slice(0, 10), el = () => ({ addEventListener() {} });
   const ctx = vm.createContext({ console, setTimeout: () => 0, setInterval: () => 0, Intl, document: { ...el(), querySelectorAll: () => [], getElementById: () => null, visibilityState: "visible" }, sent });
   vm.runInContext(`let db={orders:${JSON.stringify(orders.map(o => ({ status: "quoted", customer: {}, completed: "", ...o, ...(o.done != null ? { status: "completed", completed: day(-o.done) } : {}) })))}},view={page:"active"},DRAFT=null;const P={mode:"online"},SET_OPEN=new Set();
-    const isActive=o=>!["completed","cancelled"].includes(o.status),numOf=n=>{const m=/^#(\\d+)$/.exec(n||"");return m?+m[1]:0},today=()=>new Date().toISOString().slice(0,10),esc=s=>String(s),fmtShort=s=>s,safeRender=()=>{},renderNav=()=>{},toast=()=>{};
-    const lwMailbox={list:async()=>(${JSON.stringify({ rev: 1, status: { on: true, last: Date.now() }, threads, messages })}),set:async l=>{sent.push(...l)}};` + readFileSync(new URL("../public/mail.js", import.meta.url), "utf8") + ";globalThis.lw=lwMail;globalThis.D=db", ctx);
-  return { lw: ctx.lw, sent, db: ctx.D, look: async () => { await ctx.lw.load(true); await new Promise(r => setImmediate(r)); return JSON.parse(JSON.stringify(sent)); } }; };
+    const isActive=o=>!["completed","cancelled"].includes(o.status),numOf=n=>{const m=/^#(\\d+)$/.exec(n||"");return m?+m[1]:0},today=()=>new Date().toISOString().slice(0,10),esc=s=>String(s),fmtShort=s=>s,safeRender=()=>{},renderNav=()=>{},toast=()=>{},STATUS={},isQuote=()=>true,qnum=o=>o.num;
+    const lwMailbox={list:async()=>(${JSON.stringify({ rev: 1, status: { on: true, last: Date.now() }, threads, messages })}),set:async l=>{sent.push(...l)}};` + readFileSync(new URL("../public/mail.js", import.meta.url), "utf8") + ";globalThis.lw=lwMail;globalThis.D=db;globalThis.V=view", ctx);
+  return { lw: ctx.lw, sent, db: ctx.D, view: ctx.V, look: async () => { await ctx.lw.load(true); await new Promise(r => setImmediate(r)); return JSON.parse(JSON.stringify(sent)); } }; };
 const em = (o = {}) => ({ ...msg(1), who: "jo@x.co", snip: "", mine: 0, ...o }), jo = { email: " Jo@X.co " };
 const verdict = async (...a) => { const x = app(...a), s = await x.look(), W = x.lw._.where(x.lw._.conv(T)); return s.length ? s[0].ord : W.none ? "none" : W.ask.length ? "ask " + W.ask.map(o => o.id) : W.past ? "past" : "new"; };
 test("matching: by address, by number, or it asks", async () => {
@@ -87,7 +87,7 @@ test("matching: by address, by number, or it asks", async () => {
   assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo }, { id: "b", num: "#1002", customer: jo, status: "making" }], [em()]), "ask a,b");
   assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo }, { id: "b", num: "#1002", customer: jo }], [em({ subject: "Re: Quote Q-1002" })]), "b");
   assert.equal(await verdict([{ id: "a", num: "#1001", customer: { email: "else@x.co" } }], [em({ subject: "Quote Q-1001" })]), "ask a");   // right number, wrong person: never sure
-  assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, done: 10 }], [em()]), "a"); assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, done: 100 }], [em()]), "past");
+  assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, done: 0 }], [em()]), "a"); assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, done: 10 }], [em()]), "ask a"); assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, done: 100 }], [em()]), "past");
   assert.equal(await verdict([{ id: "a", num: "#1001", customer: jo, example: true }], [em()]), "new"); });
 test("matching: stays put, follows your choices, and lets go of deleted orders", async () => {
   const two = [{ id: "a", num: "#1001", customer: jo, done: 90 }, { id: "b", num: "#1002", customer: jo }];
@@ -112,6 +112,12 @@ test("confirmed emails leave the page, and a new reply brings them back until it
   const again = await c(o, [em()], [{ ...L(2), seen: 5 }]); assert.deepEqual([again.filed, again.unread], [true, true]); assert.equal((await c(o, [em()], [L(0)])).filed, false);
   const x = app(o, [em()], [{ ...L(2), ord: "gone" }]); assert.deepEqual(await x.look(), [{ thread: T, ord: "a", was: "gone", many: 1, hidden: 0 }]); assert.equal(x.lw._.conv(T).filed, false);   // its order was deleted: ask again
   const { go } = await start(), set = t => go("/api/mail/threads", "POST", { threads: [{ thread: T, ...t }] }); await set({ ord: "a", hidden: 2 }); await set({ seen: 9 }); assert.equal((await go("/api/mail")).j.threads[0].hidden, 2); });
+test("the page shows live work, and finished work only while there's something unread", async () => {
+  const o = [{ id: "q", num: "#1001", item: "Quote", customer: {} }, { id: "m", num: "#1002", item: "Making", status: "making", customer: {} }, { id: "f", num: "#1003", item: "Done", customer: {}, done: 5 }], id = n => "18c000000000001" + n, row = (n, ord, hidden, seen = Date.now()) => ({ thread: id(n), ord, hidden, seen });
+  const mails = [1, 2, 3, 4, 5, 6, 7, 8].map(n => em({ id: "18c00000000001a" + n, thread: id(n), who: `p${n}@x.co`, name: "P" + n }));
+  const x = app(o, mails, [row(1, "", 0), row(2, "q", 2), row(3, "m", 2), row(4, "f", 2), row(5, "f", 0), row(6, "f", 2, 5), row(7, "f,m", 2), row(8, "-", 2)]); await x.look();
+  const shown = f => { x.view.mf = f; return [...x.lw.page().matchAll(/data-act="mlOpen" data-id="[0-9a-f]*(\d)"/g)].map(m => +m[1]).sort(); };
+  assert.deepEqual(shown("all"), [1, 2, 3, 6, 7]); assert.deepEqual(shown("sort"), [1]); assert.deepEqual(shown("quo"), [2]); assert.deepEqual(shown("ord"), [3, 7]); assert.deepEqual(shown("conf"), [5]); assert.deepEqual(shown("done"), [4, 5, 8]); });
 test("an email's new part is split from what it quotes", () => { const { split } = app([], []).lw._;
   assert.deepEqual([...split("Yes please\n\nOn Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi")], ["Yes please", "On Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi"]);
   assert.equal(split("Ok\nOn Mon, 28 Dec 2026 at 10:00, Leather Working\n<a@b.co> wrote:\n> Hi")[0], "Ok"); assert.equal(split("On Friday I'd like it\nin tan")[1], ""); assert.equal(split("> all quoted")[0], "> all quoted"); });
