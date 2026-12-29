@@ -655,6 +655,16 @@ body{touch-action:pan-y pinch-zoom}   /* sideways movement is ours: the phone on
   .topbar #nav{grid-column:1;grid-row:2}
   .topbar .topactions{grid-column:2;grid-row:2}}
 @media (max-width:760px){.brand .logo{width:66px;height:66px}.brand .logo img{width:60px;height:60px}}
+/* customer emails */
+.card>.ml-m:first-child{border-top:0}.card>.ml-m:first-child>summary{padding-top:0}
+.ml-list{display:flex;flex-direction:column;gap:8px;max-width:820px}.ml-row{display:grid;gap:2px;justify-items:start;text-align:left;width:100%;padding:11px 14px;border:1px solid var(--edge);border-left:4px solid var(--edge-hover);border-radius:10px;background:var(--panel);color:var(--ink)}.ml-row:hover{border-color:var(--edge-hover)}
+.ml-row.new{border-left-color:var(--flame)}.ml-row .top{display:flex;width:100%;gap:10px;justify-content:space-between;align-items:baseline}.ml-row b{font-weight:500;overflow-wrap:anywhere}.ml-row.new b,.ml-row.new .sub{font-weight:700}.ml-row time,.ml-m time{color:var(--muted);font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.ml-row .sub,.ml-row .snip{width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ml-row .snip{color:var(--muted);font-size:.86rem}.ml-row .pill{margin-top:5px}.ml-w{background:var(--tan-soft);color:var(--tan)}.ml-n{background:var(--edge);color:var(--muted)}
+.ml-page{max-width:820px}.ml-page h1{font-size:1.5rem;overflow-wrap:anywhere}.ml-page .card{margin-bottom:12px;border-radius:8px}.ml-o{display:flex;gap:12px;align-items:center;justify-content:space-between}.ml-o b,.ml-o small{display:block;overflow-wrap:anywhere}.ml-o small{color:var(--muted)}.ml-ask{display:grid;gap:8px}.ml-ask .btn{text-align:left}
+.ml-c+.ml-c{border-top:1px solid var(--line);margin-top:16px;padding-top:14px}.ml-c h3{margin:0 0 6px;font-size:.96rem;overflow-wrap:anywhere}
+.ml-m{border-top:1px solid var(--line)}.ml-m>summary{display:flex;gap:10px;align-items:baseline;padding:10px 0;cursor:pointer;list-style:none}.ml-m>summary::-webkit-details-marker{display:none}.ml-m>summary b{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}.ml-m .s{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:.86rem}.ml-m[open]>summary .s{visibility:hidden}
+.ml-m.mine>summary b{color:var(--muted)}.ml-t{white-space:pre-wrap;overflow-wrap:anywhere;font-size:.94rem;line-height:1.5;padding-bottom:12px}.ml-q>summary{cursor:pointer;color:var(--muted);font-size:.84rem;padding:0 0 10px}.ml-q .ml-t{color:var(--muted);font-size:.86rem}.ml-f{margin:0 0 12px;font-size:.86rem;color:var(--muted);overflow-wrap:anywhere}
+.ml-a{display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.ml-a a.btn{text-decoration:none}.ml-steps{margin:0 0 14px;padding-left:22px;font-size:.92rem}.ml-steps li{margin-bottom:9px}
 </style>
 <div class="splash" id="splash" role="status"><img id="splashLogo" alt="LW Leatherworking" src="/logo-1.jpg"><span>Loading your orders…</span></div>
 <div class="announce" id="announce"><div class="wrap">Handmade full-grain leather goods · Norfolk</div></div>
@@ -677,6 +687,7 @@ body{touch-action:pan-y pinch-zoom}   /* sideways movement is ours: the phone on
 <script src="/store.js"></script>
 <script src="/templates.js"></script>
 <script src="/library.js"></script>
+<script src="/mail.js"></script>
 <script src="/app.js"></script>
 
 </body></html>

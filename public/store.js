@@ -105,5 +105,9 @@ try{document.getElementById("fonts").media="all"}catch(_){}
     set: t => call("/api/library/" + t.id, send("PUT", t)), remove: id => call("/api/library/" + id, { method: "DELETE" }), back: id => call("/api/library/" + id + "?back=1", { method: "POST" }),
     file: async id => { const s = atob((await call("/api/library/" + id)).gz), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return through(new Blob([u]), new DecompressionStream("gzip")); },
   };
+  window.lwMailbox = {   // customer emails
+    list: since => call("/api/mail?since=" + since), read: id => call("/api/mail/thread/" + id), set: threads => call("/api/mail/threads", send("POST", { threads })),
+    script: async () => (await call("/api/mail/script", { method: "POST" })).script, off: () => call("/api/mail/off", { method: "POST" }),
+  };
   window.lwSales = () => call("/api/sales");
 })();

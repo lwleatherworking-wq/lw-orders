@@ -7,6 +7,7 @@ import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto
 import { listDesigns, saveDesign, dropDesign, okDesign } from "./designs.js";
 import { listLib, addLib, setLib, readLib, markLib, clearLib, okLib } from "./library.js";
 import { page, loginPage, statusPage } from "./pages.js";
+import { mailIn, listMail, readThread, setThreads, newScript, turnOff, clearMail, okThread } from "./mail.js";
 import { hasKeys, start as driveStart, finish as driveFinish, toDrive, driveStatus, disconnect } from "./drive.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
@@ -20,9 +21,9 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-const FILES = /^\/(app\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
+const FILES = /^\/(app\.js|mail\.js|store\.js|templates\.js|library\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
 // Which version of the app's own files is live. Changes when any of them does, so an open app knows to refresh
-const PARTS = ["app.html", "store.js", "templates.js", "library.js", "app.js"];
+const PARTS = ["app.html", "store.js", "templates.js", "library.js", "mail.js", "app.js"];
 export async function version(env, origin) {
   try {
     const tags = await Promise.all(PARTS.map(async p => (await env.ASSETS.fetch(new Request(origin + "/" + p, { method: "HEAD" }))).headers.get("etag")));
@@ -70,6 +71,11 @@ async function api(req, env, url) {
   if (path === "/api/google" && m === "GET") return json(await driveStatus(env));
   if (path === "/api/google/backup" && m === "POST") return json((await toDrive(env, true)) || { ok: false, error: "Google Drive isn't connected" });
   if (path === "/api/google/off" && m === "POST") { await disconnect(env); return json({ ok: true }); }
+  if (path === "/api/mail" && m === "GET") return json(await listMail(env, Math.max(0, parseInt(url.searchParams.get("since"), 10) || 0)));
+  if (path === "/api/mail/threads" && m === "POST") { let d; try { d = await req.json(); } catch {} const r = await setThreads(env, d?.threads); return json(r, r.status || 200); }
+  if (path === "/api/mail/script" && m === "POST") return json(await newScript(env, url.origin));
+  if (path === "/api/mail/off" && m === "POST") return json(await turnOff(env));
+  if (path.startsWith("/api/mail/thread/") && m === "GET") { const id = path.slice(17); return okThread(id) ? json(await readThread(env, id)) : json({ error: "That isn't a conversation" }, 400); }
   if (path === "/api/deleted") return raw(await deleted(env));
   if (path === "/api/photos" && m === "GET") { const ids = url.searchParams.getAll("order"); return ids.length && ids.length <= 200 && ids.every(okOrder) ? json(await listPhotos(env, ids)) : json({ error: "Which order?" }, 400); }
   if (path === "/api/photos" && m === "POST") { let p; try { p = await req.json(); } catch {} const r = await addPhoto(env, p); return json(r, r.status || 200); }
@@ -121,7 +127,7 @@ export async function status(env) {
 }
 
 export default {
-  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await toDrive(env).catch(e => console.error(e)); await clearLib(env, event.scheduledTime); },
+  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await toDrive(env).catch(e => console.error(e)); await clearLib(env, event.scheduledTime); await clearMail(env, event.scheduledTime).catch(e => console.error(e)); },
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true, v: await version(env, url.origin) });
@@ -129,6 +135,12 @@ export default {
     if (FILES.test(path)) { const r = await env.ASSETS.fetch(req); const h = new Headers(r.headers); h.set("x-content-type-options", "nosniff"); h.set("cache-control", path.startsWith("/logo-") || (/\.js$/.test(path) && url.searchParams.get("v")) ? "public, max-age=31536000, immutable" : "no-cache"); return new Response(r.body, { status: r.status, headers: h }); }
     const lacks = ["APP_PASSCODE", "SHOPIFY_CLIENT_ID", "SHOPIFY_CLIENT_SECRET"].filter(k => !env[k]);
     if (lacks.length) return html(page("Setup", `<h1>Not set up yet</h1><p>These are missing from GitHub: ${lacks.join(", ")}.</p>`), 503);
+    // The owner's Gmail script. It isn't a browser, so it has its own key instead of the app's sign-in
+    if (path === "/mail/in") {
+      if (!post) return json({ error: "Not found" }, 404);
+      try { await setUp(env); const r = await mailIn(req, env); return json(r, r.status || 200); }
+      catch (e) { console.error(e); return json({ error: "The online service had a problem. It'll try again in 10 minutes." }, 500); }
+    }
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.get("origin") !== url.origin) return json({ error: "Wrong origin" }, 403);
     try {
       await setUp(env);
@@ -141,6 +153,7 @@ export default {
       if (path === "/privacy" && req.method === "GET") return html(page("Privacy", `<h1>LW Orders privacy</h1>
 <p>LW Orders is the private order book of LW Leatherworking, used only by its owner. It isn't open to the public.</p>
 <h2>Google Drive</h2><p>If the owner connects Google Drive, LW Orders saves a nightly backup of the business's orders to a folder it creates in the owner's own Drive, and deletes its own older backups so the last 7 are kept. It uses Google's "drive.file" permission, so it can only see and change the files it made itself, never anything else in that Drive. It also reads the Google account's email address, only to show which account is connected.</p>
+<h2>Customer emails</h2><p>If the owner sets it up, a script in their own Gmail sends LW Orders the emails they have labelled "Customer" and emails to or from customers with a recent or open quote or order, so they can be shown beside that work. LW Orders has no access to the mailbox itself. Copies are deleted after two years.</p>
 <p>Nothing from Google is shared with anyone, sold, or used for anything else. Disconnecting in the app's Settings revokes the permission straight away. Backups already in Drive stay there for the owner to keep or delete.</p>
 <h2>Contact</h2><p>lwleatherworking@gmail.com</p>`));
       // Google sends you back here, often in your phone's browser rather than the app, so it can't rely on the app's sign-in: the one-time state proves the request came from the app
@@ -159,7 +172,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
+      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|mail|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path === "/google/start") return hasKeys(env) ? go(await driveStart(env, url.origin)) : html(page("Google Drive", "<h1>Google Drive isn't set up yet</h1><p>It needs a one-off setup first.</p>"), 404);
       if (path.startsWith("/api/")) {

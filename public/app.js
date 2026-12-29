@@ -3,7 +3,7 @@ const KEY="lwOrders.v1", SQCM=929.0304;
 const ACTIVE=[["new","New"],["enquiry","Enquiry"],["quoted","Quoted"],["deposit","Deposit paid"],["making","In progress"],["ready","Ready"]];
 const CLOSED=[["completed","Completed"],["cancelled","Cancelled"]];
 const STATUS=Object.fromEntries([...ACTIVE,...CLOSED]);
-const SOURCES=["Farmers market","At home","Etsy","Shopify / website","Phone or message","Repeat customer","Other"];
+const SOURCES=["Farmers market","At home","Etsy","Shopify / website","Phone or message","Email","Repeat customer","Other"];
 const CHANNELS={market:{label:"Market / in person",pct:1.69,fix:0},etsy:{label:"Etsy",pct:10.5,fix:0.36},shopify:{label:"Shopify",pct:2,fix:0.25},cash:{label:"Cash / bank transfer",pct:0,fix:0}};
 
 const n=v=>{const x=parseFloat(v);return isFinite(x)?x:0};
@@ -245,20 +245,20 @@ const ICONS={active:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" 
   setup:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 12h4l2-5 4 10 2-5h4"/></svg>',
   settings:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/></svg>'};
 // Five sections. Two of them hold more than one page, with a switch at the top
-const GROUPS=[["active","Orders",["active"]],["running","Workshop",["running"]],["quotes","Quotes",["quotes"]],["products","Products",["restock","templates"]],["more","More",["history","settings","changes"]]];
-const SUBS={restock:"Inventory",templates:"Templates",history:"History",settings:"Settings",changes:"What's new"},lastIn={products:"restock",more:"history"};
+const GROUPS=[["active","Orders",["active"]],["running","Workshop",["running"]],["quotes","Quotes",["quotes","emails"]],["products","Products",["restock","templates"]],["more","More",["history","settings","changes"]]];
+const SUBS={quotes:"Quotes",emails:"Emails",restock:"Inventory",templates:"Templates",history:"History",settings:"Settings",changes:"What's new"},lastIn={quotes:"quotes",products:"restock",more:"history"};
 ICONS.products=ICONS.restock;ICONS.more='<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="5.500" cy="12" r="1.800"/><circle cx="12" cy="12" r="1.800"/><circle cx="18.500" cy="12" r="1.800"/></svg>';
 function renderNav(){
   if(!db)return;
   const an=document.querySelector("#announce .wrap");if(an){if(FR.next&&FR.show)an.innerHTML=`A new version of the app is ready. <button class="lnk" data-act="freshNow">Refresh now</button>`;else an.textContent=announceText()}
-  const on=view.page==="order"?(["quotes","running"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page,g=GROUPS.find(x=>x[2].includes(on))||GROUPS[0];
+  const on=view.page==="order"?(["quotes","running","emails"].includes(view.from)?view.from:(cur()&&isActive(cur())?"active":"history")):view.page,g=GROUPS.find(x=>x[2].includes(on))||GROUPS[0];
   if(lastIn[g[0]]&&view.page!=="order")lastIn[g[0]]=on;
-  const fresh=db.orders.filter(o=>o.status==="new").length,nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,low=STOCK?rsLists().now.length:0;
+  const fresh=db.orders.filter(o=>o.status==="new").length,nq=db.orders.filter(o=>["draft","sent"].includes(quoteState(o))).length,low=STOCK?rsLists().now.length:0,mails=lwMail.unread();
   const count={active:fresh,quotes:nq,products:low},say={active:"new",quotes:"open",products:"to restock"};
   const html=cls=>GROUPS.map(([k,l])=>`<button data-act="nav" data-page="${lastIn[k]||k}" ${g[0]===k?'aria-current="page"':""}>${cls==="tab"?ICONS[k]:""}${count[k]?`<span class="${cls==="tab"?"badge":"n"}" aria-label="${count[k]} ${say[k]}">${count[k]}</span>`:""}<span class="t">${l}</span></button>`).join("");
   document.getElementById("tabbar").innerHTML=html("tab");document.getElementById("nav").innerHTML=html("top");
   const sub=document.getElementById("subnav"),many=g[2].length>1&&view.page!=="order";sub.hidden=!many;
-  sub.innerHTML=many?g[2].map(k=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${SUBS[k]}${k==="restock"&&low?` <span class="n">${low}</span>`:""}</button>`).join(""):"";
+  sub.innerHTML=many?g[2].map(k=>`<button data-act="nav" data-page="${k}" ${on===k?'aria-current="page"':""}>${SUBS[k]}${k==="restock"&&low?` <span class="n">${low}</span>`:k==="emails"&&mails?` <span class="n">${mails}</span>`:""}</button>`).join(""):"";
 }
 function render(){if(db)setTimeout(pushModalRender,0);
   if(!db){document.getElementById("main").innerHTML=`<div class="skel" aria-label="Loading your orders"><div class="sk sk-h"></div><div class="sk-row">${'<div class="sk sk-c"></div>'.repeat(4)}</div>${'<div class="sk sk-o"></div>'.repeat(4)}</div>`;return}
@@ -273,8 +273,9 @@ function render(){if(db)setTimeout(pushModalRender,0);
   else if(view.page==="changes"){m.innerHTML=renderChanges()}
   else if(view.page==="settings"){m.innerHTML=renderSettings();if(SY.perm===null)shopifyPerm().then(()=>{if(view.page==="settings")safeRender()})}
   else if(view.page==="quotes")m.innerHTML=renderQuotes();
+  else if(view.page==="emails")m.innerHTML=lwMail.page();
   else if(view.page==="order"){if(!cur())return go({page:"active"});m.innerHTML=renderOrder();if(view.tab==="costing")updateTicket();}
-  phNeed();if(view.page==="settings"){bkNeed();gdNeed()}lwLib.load();
+  phNeed();if(view.page==="settings"){bkNeed();gdNeed()}lwLib.load();lwMail.load();lwMail.settle();lwMail.look();
   document.title=view.page==="order"&&cur()?`${cur().num} · LW Orders`:"LW Orders";
 }
 
@@ -297,7 +298,7 @@ function renderActive(){
   let shown=list.filter((F.find(x=>x.k===view.filter)||F[0]).f);
   shown=[...shown].sort((a,b)=>(a.due||"9999").localeCompare(b.due||"9999"));
   return `${view.missing?`<div class="banner"><span>That order isn't in this app. It may be one your sync settings leave out.</span><span>${/^\d+$/.test(view.missing)?`<a class="extlink" style="margin:0 12px 0 0" href="https://admin.shopify.com/store/1vw01b-1r/orders/${view.missing}" target="_blank" rel="noopener">Open in Shopify ↗</a>`:""}<button class="btn small ghost" data-act="missOk">Dismiss</button></span></div>`:""}${ex?`<div class="banner"><span>These are example orders so you can see how it works.</span><button class="btn small ghost" data-act="clearEx">Clear examples</button></div>`:""}
-  <div class="pagehead"><h1>Orders</h1><button class="btn ghost small" data-act="etsyOpen">+ Add Etsy order</button></div>
+  ${lwMail.banner()}<div class="pagehead"><h1>Orders</h1><button class="btn ghost small" data-act="etsyOpen">+ Add Etsy order</button></div>
   <div class="chips" role="group" aria-label="Show">${F.filter(x=>x.k==="all"||x.c||x.k===view.filter).map(x=>`<button class="chip${x.k==="late"?" late":""}" data-act="filter" data-f="${x.k}" aria-pressed="${view.filter===x.k}">${x.l} <span>${x.c}</span></button>`).join("")}</div>
   ${list.length?`<p class="sumline"><b>${gbp0(value)}</b> of orders${outstanding>.005?` · <b>${gbp0(outstanding)}</b> to collect`:""}${hours?` · <b>${hours.toFixed(1)}h</b> bench time`:""}</p>`:""}
   ${shown.length?`<div class="orders">${shown.map(orderRow).join("")}</div>`:
@@ -379,7 +380,7 @@ function renderMonths(done){
 // One page for everything you set once. Each part folds to a line that says how it stands
 const SET_OPEN=new Set();
 /* ---------- What's new: every version since 1.0, newest first. Add a line here with each change ---------- */
-const CHANGES=[{"v": "Online", "d": "29 Dec", "c": ["Backups can also go to your own Google Drive every night, keeping the last 7: Settings, Backups, Connect Google Drive.", "Your logo is half as big again and sits in the middle of the top bar."]}, {"v": "1.32", "d": "27 Dec", "c": ["Widget: each order is now two lines and a little smaller, so more fit on the widget. The size or colour sits on the second line beside the customer."]}, {"v": "1.31", "d": "27 Dec", "c": ["Widget: the logo is half as big again."]}, {"v": "1.29", "d": "27 Dec", "c": ["Widget: the restock list says “Checked 12:16 PM” so the time fits beside the logo."]}, {"v": "1.28", "d": "27 Dec", "c": ["Widget: the Orders and Restock switch is quieter. The list showing is underlined instead of filled in black.", "Widget: your logo at the top centre. Tapping it opens the app."]}, {"v": "1.27", "d": "27 Dec", "c": ["Behind-the-scenes checks only."]}, {"v": "1.26", "d": "27 Dec", "c": ["Inventory: put the To restock list in your own order with Change order and the up and down arrows. Sort by need puts it back.", "Widget: Orders and Restock buttons at the top. Restock shows the list in your order, how many to make and what's in stock."]}, {"v": "Online", "d": "24–25 Dec", "c": ["Remove a template from a quote or order. Its drawing and its leather pieces go with it.", "Template drawings show in the orders list, and an imported LightBurn file counts as the order's template.", "Swipe left and right to move between tabs on a phone.", "Faster: orders show straight away when the app opens, and History and Templates are quicker."]}, {"v": "1.25", "d": "24 Dec", "c": ["Widget: an enquiry with no picture shows the outline of its template."]}, {"v": "1.24", "d": "24 Dec", "c": ["Quote follow-ups: a nudge after a week with no answer, on the Quotes tab and in the morning summary."]}, {"v": "1.23", "d": "24 Dec", "c": ["Clock on and off a job to record real bench time. The job you're clocked on to ticks on the widget."]}, {"v": "1.20", "d": "23 Dec", "c": ["New quotes are only saved when you press Create quote, so no more blank quotes.", "Enquiries show on the widget."]}, {"v": "1.19", "d": "23 Dec", "c": ["Widget: no Open button. The title opens the app."]}, {"v": "1.18", "d": "22 Dec", "c": ["Templates tab: leather patterns for LightBurn, your own template files linked to SKUs, folders, and adding a template's leather to a quote.", "Open on Etsy, for Etsy orders' personalisation.", "A tidier five-part menu: Orders, Workshop, Quotes, Products and More. Settings in one page.", "Workshop opens one job at a time. Costing leads with the price.", "The app refreshes itself when a new version is live, never mid-task.", "Widget: buttons for each part of the app."]}, {"v": "1.17", "d": "19 Dec", "c": ["Widget: the title, orders and pictures always update together."]}, {"v": "1.16", "d": "19 Dec", "c": ["Stock count on Inventory (it was called Restock), sent to Shopify, with item pictures.", "Morning summary notification, leather and materials stock, and a monthly summary.", "Top menu as buttons, and a general polish: tidier order rows, summary cards and flame accents."]}, {"v": "1.14", "d": "17 Dec", "c": ["Item pictures on the widget."]}, {"v": "1.13", "d": "17 Dec", "c": ["The customer's address under their name on Active orders, and a picture of the item on each order.", "New order alerts show the sale value."]}, {"v": "1.12", "d": "15 Dec", "c": ["The app updates itself. No more downloading a file each time.", "Shop pictures on store orders."]}, {"v": "1.9", "d": "15 Dec", "c": ["Nightly backups, recently deleted orders, and photos on orders."]}, {"v": "1.6", "d": "15 Dec", "c": ["Fixed the app closing as it opened on Android 14 and later.", "Widget: only hides orders that Shopify says were sent or cancelled."]}, {"v": "1.2", "d": "15 Dec", "c": ["Home screen widget and new order alerts."]}, {"v": "1.0", "d": "15 Dec", "c": ["LW Orders moves online: your orders shared between your phone and PC, connected to Shopify.", "The Android app, with links straight to one order and the phone's Back button."]}];
+const CHANGES=[{"v": "Online", "d": "29 Dec", "c": ["Customer emails: once set up in Settings, Customer emails, they match themselves to your quotes and orders by email address and show there. New enquiries wait on the Emails page, next to Quotes, where one tap starts a quote.", "Backups can also go to your own Google Drive every night, keeping the last 7: Settings, Backups, Connect Google Drive.", "Your logo is half as big again and sits in the middle of the top bar."]}, {"v": "1.32", "d": "27 Dec", "c": ["Widget: each order is now two lines and a little smaller, so more fit on the widget. The size or colour sits on the second line beside the customer."]}, {"v": "1.31", "d": "27 Dec", "c": ["Widget: the logo is half as big again."]}, {"v": "1.29", "d": "27 Dec", "c": ["Widget: the restock list says “Checked 12:16 PM” so the time fits beside the logo."]}, {"v": "1.28", "d": "27 Dec", "c": ["Widget: the Orders and Restock switch is quieter. The list showing is underlined instead of filled in black.", "Widget: your logo at the top centre. Tapping it opens the app."]}, {"v": "1.27", "d": "27 Dec", "c": ["Behind-the-scenes checks only."]}, {"v": "1.26", "d": "27 Dec", "c": ["Inventory: put the To restock list in your own order with Change order and the up and down arrows. Sort by need puts it back.", "Widget: Orders and Restock buttons at the top. Restock shows the list in your order, how many to make and what's in stock."]}, {"v": "Online", "d": "24–25 Dec", "c": ["Remove a template from a quote or order. Its drawing and its leather pieces go with it.", "Template drawings show in the orders list, and an imported LightBurn file counts as the order's template.", "Swipe left and right to move between tabs on a phone.", "Faster: orders show straight away when the app opens, and History and Templates are quicker."]}, {"v": "1.25", "d": "24 Dec", "c": ["Widget: an enquiry with no picture shows the outline of its template."]}, {"v": "1.24", "d": "24 Dec", "c": ["Quote follow-ups: a nudge after a week with no answer, on the Quotes tab and in the morning summary."]}, {"v": "1.23", "d": "24 Dec", "c": ["Clock on and off a job to record real bench time. The job you're clocked on to ticks on the widget."]}, {"v": "1.20", "d": "23 Dec", "c": ["New quotes are only saved when you press Create quote, so no more blank quotes.", "Enquiries show on the widget."]}, {"v": "1.19", "d": "23 Dec", "c": ["Widget: no Open button. The title opens the app."]}, {"v": "1.18", "d": "22 Dec", "c": ["Templates tab: leather patterns for LightBurn, your own template files linked to SKUs, folders, and adding a template's leather to a quote.", "Open on Etsy, for Etsy orders' personalisation.", "A tidier five-part menu: Orders, Workshop, Quotes, Products and More. Settings in one page.", "Workshop opens one job at a time. Costing leads with the price.", "The app refreshes itself when a new version is live, never mid-task.", "Widget: buttons for each part of the app."]}, {"v": "1.17", "d": "19 Dec", "c": ["Widget: the title, orders and pictures always update together."]}, {"v": "1.16", "d": "19 Dec", "c": ["Stock count on Inventory (it was called Restock), sent to Shopify, with item pictures.", "Morning summary notification, leather and materials stock, and a monthly summary.", "Top menu as buttons, and a general polish: tidier order rows, summary cards and flame accents."]}, {"v": "1.14", "d": "17 Dec", "c": ["Item pictures on the widget."]}, {"v": "1.13", "d": "17 Dec", "c": ["The customer's address under their name on Active orders, and a picture of the item on each order.", "New order alerts show the sale value."]}, {"v": "1.12", "d": "15 Dec", "c": ["The app updates itself. No more downloading a file each time.", "Shop pictures on store orders."]}, {"v": "1.9", "d": "15 Dec", "c": ["Nightly backups, recently deleted orders, and photos on orders."]}, {"v": "1.6", "d": "15 Dec", "c": ["Fixed the app closing as it opened on Android 14 and later.", "Widget: only hides orders that Shopify says were sent or cancelled."]}, {"v": "1.2", "d": "15 Dec", "c": ["Home screen widget and new order alerts."]}, {"v": "1.0", "d": "15 Dec", "c": ["LW Orders moves online: your orders shared between your phone and PC, connected to Shopify.", "The Android app, with links straight to one order and the phone's Back button."]}];
 function renderChanges(){const mine=window.AndroidBridge&&AndroidBridge.version?String(AndroidBridge.version()):"";
   return `<div class="wrap"><h1>What's new</h1><p class="hint">Every change since version 1.0, newest first. Changes marked Online were live straight away, with no app update.</p>
   ${CHANGES.map(x=>`<section class="card chg"><h2>${x.v==="Online"?"Online":"Version "+esc(x.v)}<span>${esc(x.d)}</span>${mine&&mine===x.v?`<b class="here">On this phone</b>`:""}</h2><ul>${x.c.map(l=>`<li>${esc(l)}</li>`).join("")}</ul></section>`).join("")}</div>`}
@@ -441,6 +442,7 @@ function renderSettings(){
       <div><label for="sq-msgOutro">Closing paragraph</label><textarea id="sq-msgOutro" data-sq="msgOutro" style="min-height:70px">${esc(Q.msgOutro)}</textarea></div>
       <div><label for="sq-msgSignoff">Sign-off</label><textarea id="sq-msgSignoff" data-sq="msgSignoff" style="min-height:90px">${esc(Q.msgSignoff)}</textarea></div>
     </div>`)}
+  ${F("mail","Customer emails",lwMail.setDigest(),lwMail.settings(),lwMail.setBad())}
   ${F("back","Backups and deleted orders",last?`Last copy ${bkWhen(last.at)}`:"Every night",`
     <p class="hint" style="margin:0 0 12px">Every night at about 2am, a copy of all your orders, quotes and settings is kept online for 30 days, plus one a month for a year.</p>
     <div id="bkBox">${bkHtml()}</div>
@@ -486,8 +488,8 @@ function clockAvg(name){const k=String(name||"").trim().toLowerCase();if(!k)retu
 function renderOrder(){
   const o=cur(),t=totals(o),open=isActive(o),draft=o===DRAFT;
   const tabs=[["info","Info"],["costing","Costing"],["quote","Quote"]];
-  const backTo=["quotes","running"].includes(view.from)?view.from:(open?"active":"history");
-  return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",running:"Workshop",active:"Orders",history:"History"}[backTo]}</button>
+  const backTo=["quotes","running","emails"].includes(view.from)?view.from:(open?"active":"history");
+  return `<button class="back" data-act="nav" data-page="${backTo}">← ${{quotes:"Quotes",emails:"Emails",running:"Workshop",active:"Orders",history:"History"}[backTo]}</button>
   <div class="ohead">
     <div><div class="meta">${o.num} · ${open&&o.due?`<span class="${dueInfo(o).cls==="overdue"?"owe":""}">${dueInfo(o).txt}</span>, ${fmtShort(o.due)}`:`ordered ${fmtDate(o.created)}`}${o.example?' <span class="tag-ex">example</span>':""}</div>
       <h1 id="oTitle">${esc(o.item)||"New order"}</h1>
@@ -518,7 +520,7 @@ function foldInfo(o){
   return{customer:[j(c.name,c.address,c.phone,c.email).join(" · ")||"No customer yet",hand],
     order:[j(n(o.qty)>1?`${o.qty} of them`:"",o.due?`due ${fmtShort(o.due)}`:"no due date").join(" · "),hand],
     notes:[note.split("\n")[0]||"None",!!note||hand],spec:[sp.join(" · ")||"Nothing added",(hand?sp:sp.filter(x=>!/^Personalisation:/.test(x))).length>0||["enquiry","quoted"].includes(o.status)],
-    extras:[ex.length?ex.map(x=>x.desc||"Extra item").join(", "):"None",(o.extras||[]).length>0],photos:[ph?`${ph} photo${ph===1?"":"s"}`:"None",ph>0],
+    extras:[ex.length?ex.map(x=>x.desc||"Extra item").join(", "):"None",(o.extras||[]).length>0],emails:lwMail.digest(o),photos:[ph?`${ph} photo${ph===1?"":"s"}`:"None",ph>0],
     money:[isFinite(t.total)?`${gbp(t.total)} · ${paid?"paid":gbp(t.balance)+" to collect"}${t.hasAgreed?"":" · suggested price"}`:"No price yet",!paid],
     log:[`${o.log.length} note${o.log.length===1?"":"s"}`,false],del:["",false]}}
 const foldOpen=(o,k,def)=>FOLD_NOW[o.id+k]??((FOLD_KEEP[foldKey(o)]||{})[k]||def);
@@ -542,6 +544,7 @@ function renderInfo(o,t){
   ${o.shopify?"":D("customer","Customer",custFields(o))+D("order","The order",orderFields(o))}
   ${D("notes","Notes",`<textarea id="f-notes" data-f="notes" aria-label="Notes" placeholder="Anything to remember: gift wrap, collection plans, design sketches agreed…">${esc(o.notes)}</textarea>`)}
   ${o.shopify?D("customer","Customer",custFields(o)):""}
+  ${lwMail.shows(o)||o===DRAFT&&lwMail.digest(o)[1]?D("emails","Emails",`<div data-mailbox="${esc(o.id)}">${lwMail.box(o)}</div>`):""}
   ${D("photos","Photos",`<div class="phs" data-photos="${esc(o.id)}" data-add="1">${phTiles(o.id,true)}</div>`,`data-phdrop="${esc(o.id)}"`)}
   ${D("spec","Specification",`<div class="fields">
     ${f(o,"spec.leather","Leather & weight")}${f(o,"spec.colour","Colour / dye")}${f(o,"spec.thread","Thread colour")}
@@ -751,7 +754,7 @@ function renderQuote(o){
     <textarea class="quote" id="quoteText" data-f="quoteMsg" style="min-height:260px">${esc(o.quoteMsg||quoteText(o))}</textarea>
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn" data-act="copyQuote">Copy text</button>
     <button class="btn ghost" data-act="rebuildQuote">Rebuild from order</button></div></section></div>
-  <div class="stack">${o.shopify?"":shopifyPushCard(o)}<section class="card"><h2>Contact</h2><div class="money-list">
+  <div class="stack">${lwMail.card(o)}${o.shopify?"":shopifyPushCard(o)}<section class="card"><h2>Contact</h2><div class="money-list">
       <div><span>Phone</span><span>${esc(o.customer.phone)||"—"}</span></div><div><span>Email</span><span style="overflow-wrap:anywhere">${esc(o.customer.email)||"—"}</span></div>
       <div><span>Found via</span><span>${esc(o.customer.source)}</span></div></div></section></div></div>`;
 }
@@ -1910,6 +1913,7 @@ window.lwBack=()=>{
   if(etsyImp){etsyImp=null;etsyModalRender();return true}
   if(pushOpen){pushOpen=null;pushModalRender();return true}
   const b=view.page==="order"&&document.querySelector(".back");if(b){b.click();return true}
+  if(lwMail.back())return true;
   if(view.page==="templates"&&(lwTemplates.back()||lwLib.up()))return true;
   if(view.page==="running"&&view.job&&innerWidth<=900){runBack();return true}
   if(view.page!=="active"){go({page:"active"});return true}
@@ -1926,8 +1930,9 @@ function setStatus(o,v){
 let armedDelete=null;
 function act(a,b){
   const o=cur();
+  if(a.startsWith("ml"))return lwMail.act(a,b);
   switch(a){
-    case "nav":if(b.closest("#nav,#tabbar"))view.job=null;if(b.dataset.set1)SET_OPEN.add(b.dataset.set1);if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
+    case "nav":view.mail=null;if(b.closest("#nav,#tabbar"))view.job=null;if(b.dataset.set1)SET_OPEN.add(b.dataset.set1);if(tplFor&&b.dataset.page!=="templates")tplAim(null);go({page:b.dataset.page,from:""});break;
     case "missOk":view.missing=null;render();break;
     case "ccSend":view.ccAsk=true;rsDraw();document.getElementById("ccAsk")?.scrollIntoView({block:"center"});break;
     case "ccGo":ccSend();break;
@@ -1972,8 +1977,8 @@ function act(a,b){
     case "newQuote":{if(!DRAFT){DRAFT=newOrder();DRAFT.status="enquiry"}go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break}
     case "draftMake":{if(!DRAFT)break;const o=DRAFT;
       if(!String(o.item||"").trim()&&!String(o.customer.name||"").trim()){toast("Add a customer or an item first");document.getElementById("f-customer.name")?.focus();break}
-      o.num=nextNum();o.log=[];addLog(o,"Quote created");DRAFT=null;db.orders.push(o);saveNow();render();toast(`Quote ${o.num} created`);break}
-    case "draftDrop":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to discard";break}DRAFT=null;go({page:"quotes"});toast("Discarded");break;
+      o.num=nextNum();o.log=[];addLog(o,"Quote created");DRAFT=null;db.orders.push(o);saveNow();lwMail.made(o);render();toast(`Quote ${o.num} created`);break}
+    case "draftDrop":if(!b.classList.contains("armed")){b.classList.add("armed");b.textContent="Tap again to discard";break}DRAFT=null;lwMail.dropped();go({page:"quotes"});toast("Discarded");break;
     case "draftGo":go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break;
     case "oldNewQuote":{const no=newOrder();no.status="enquiry";db.orders.push(no);save();go({page:"order",id:no.id,tab:"info",from:"quotes",ci:-1});toast("New quote started. Fill in the Info and Costing tabs, then Save PDF on the Quote tab.");break}
     case "qfilter":view.qf=b.dataset.f;render();break;
