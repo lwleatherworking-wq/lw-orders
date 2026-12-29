@@ -140,7 +140,7 @@ export default {
       // Public: Google's sign-in screen links to this, so it can't need the app's sign-in
       if (path === "/privacy" && req.method === "GET") return html(page("Privacy", `<h1>LW Orders privacy</h1>
 <p>LW Orders is the private order book of LW Leatherworking, used only by its owner. It isn't open to the public.</p>
-<h2>Google Drive</h2><p>If the owner connects Google Drive, LW Orders saves a nightly backup of the business's orders to a folder it creates in the owner's own Drive, and deletes its own older backups so the last 30 are kept. It uses Google's "drive.file" permission, so it can only see and change the files it made itself, never anything else in that Drive. It also reads the Google account's email address, only to show which account is connected.</p>
+<h2>Google Drive</h2><p>If the owner connects Google Drive, LW Orders saves a nightly backup of the business's orders to a folder it creates in the owner's own Drive, and deletes its own older backups so the last 7 are kept. It uses Google's "drive.file" permission, so it can only see and change the files it made itself, never anything else in that Drive. It also reads the Google account's email address, only to show which account is connected.</p>
 <p>Nothing from Google is shared with anyone, sold, or used for anything else. Disconnecting in the app's Settings revokes the permission straight away. Backups already in Drive stay there for the owner to keep or delete.</p>
 <h2>Contact</h2><p>lwleatherworking@gmail.com</p>`));
       // Google sends you back here, often in your phone's browser rather than the app, so it can't rely on the app's sign-in: the one-time state proves the request came from the app

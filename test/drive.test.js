@@ -36,7 +36,7 @@ test("without Google keys there's nothing to connect", async () => { const { go 
   assert.deepEqual(await (await go("/api/google")).json(), { keys: false });
   assert.equal((await go("/google/start")).status, 404); });
 
-test("connect, send a copy, keep the last 30, disconnect", async () => { const { go, g, e } = await start();
+test("connect, send a copy, keep the last 7, disconnect", async () => { const { go, g, e } = await start();
   await go("/api/docs/o_1", "PUT", { body: { id: "1", item: "Belt" } });
   assert.deepEqual(await (await go("/api/google")).json(), { keys: true, on: false, email: "", last: null });
   assert.equal((await go("/google/start", "GET", null, false)).status, 401, "the start needs the app sign-in");
@@ -51,10 +51,10 @@ test("connect, send a copy, keep the last 30, disconnect", async () => { const {
   assert.equal((await go(`/google/back?code=good&state=${state}`, "GET", null, false)).status, 400, "a state works once");
   let st = await (await go("/api/google")).json(); assert.equal(st.on, true); assert.equal(st.email, "luke@example.com"); assert.equal(st.last.ok, true);
   assert.equal(g.files.length, 1); assert.equal(g.files[0].parents[0], "folder1"); assert.ok(JSON.parse(g.files[0].text).orders.some(o => o.item === "Belt"));
-  // Nightly, then 35 more sends: only 30 stay
+  // Nightly, then 35 more sends: only 7 stay
   await worker.scheduled({ scheduledTime: Date.now() }, e);
   for (let i = 0; i < 35; i++) await go("/api/google/backup", "POST");
-  assert.equal(g.files.length, 30); assert.equal(g.folders, 1, "one folder, made once");
+  assert.equal(g.files.length, 7); assert.equal(g.folders, 1, "one folder, made once");
   // Google withdraws permission: say so, plainly
   g.fail = "token"; const r = await (await go("/api/google/backup", "POST")).json(); assert.equal(r.ok, false); assert.match(r.error, /Connect Google Drive/);
   await go("/api/google/off", "POST"); assert.equal(g.revoked, 1); assert.equal((await (await go("/api/google")).json()).on, false);

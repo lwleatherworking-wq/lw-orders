@@ -1,10 +1,10 @@
-// Backups to your own Google Drive: a copy each night, in a folder the app makes, keeping the last 30.
+// Backups to your own Google Drive: a copy each night, in a folder the app makes, keeping the last 7.
 // It can only see the files it made itself (Google's "drive.file" permission), never the rest of your Drive.
 import { files, backUp, readBackup } from "./keep.js";
 
 const SCOPE = "https://www.googleapis.com/auth/drive.file openid email";
 const FOLDER = "LW Orders backups";
-const KEEP = 30;
+const KEEP = 7;   // a week of nightly copies
 const API = "https://www.googleapis.com/drive/v3/files";
 
 export const hasKeys = env => !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
@@ -101,7 +101,7 @@ export async function toDrive(env, fresh = false, now = Date.now()) {
     if (!at || !at.startsWith("https://www.googleapis.com/")) throw new DriveError("Google Drive had a problem. It'll try again tonight.");
     const up = await call(tok, at, { method: "PUT", headers: { "content-type": "application/json" }, body: text });
     if (!up.ok) throw new DriveError("Google Drive had a problem. It'll try again tonight.");
-    // Keep the newest 30 copies
+    // Keep the newest 7 copies
     const q = new URLSearchParams({ q: `'${dir}' in parents and trashed = false`, orderBy: "createdTime desc", pageSize: "100", fields: "files(id)" });
     const L = (await (await call(tok, `${API}?${q}`)).json()).files || [];
     for (const f of L.slice(KEEP)) await call(tok, `${API}/${encodeURIComponent(f.id)}`, { method: "DELETE" });
