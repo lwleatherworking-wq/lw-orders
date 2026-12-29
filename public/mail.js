@@ -9,9 +9,13 @@ const lwMail=(()=>{
   const bare=s=>String(s||"").replace(/^(\s*(re|fwd?|aw)\s*:\s*)+/i,"").trim()||"No subject";
 
   /* ---- conversations ---- */
+  // Website contact forms arrive under the shop's own name, with the customer's inside the message
+  const shopName=/^lw leatherworking( \(shopify\))?$/i;
+  function nameOf(l){const f=l.map(m=>m.mine?null:/contact form\..*?\bName:\s*(.{1,80}?)\s+(?:Email|Phone(?: Number)?|Comment):/i.exec(m.snip)).find(Boolean);if(f)return f[1];
+    const t=l.filter(m=>!m.mine&&m.name&&!shopName.test(m.name)).pop();return t?t.name:l[l.length-1].who}
   function conv(id){
-    const l=M.by.get(id);if(!l||!l.length)return null;const last=l[l.length-1],theirs=l.filter(m=>!m.mine),k=M.link.get(id)||{},t=theirs[theirs.length-1];
-    return{id,msgs:l,last,who:last.who,name:(t||last).name||last.who,subject:bare(l[0].subject),hidden:!!k.hidden,unread:!k.hidden&&!last.mine&&last.at>(k.seen||0)}}
+    const l=M.by.get(id);if(!l||!l.length)return null;const last=l[l.length-1],k=M.link.get(id)||{};
+    return{id,msgs:l,last,who:last.who,name:nameOf(l),subject:bare(l[0].subject),hidden:!!k.hidden,unread:!k.hidden&&!last.mine&&last.at>(k.seen||0)}}
   const all=()=>[...M.by.keys()].map(conv).filter(Boolean).sort((a,b)=>b.last.at-a.last.at);
 
   /* ---- which quote or order? ---- */
@@ -86,7 +90,7 @@ const lwMail=(()=>{
     const a=L.slice(0,cut).join("\n").trim();return a?[a.replace(/\n{3,}/g,"\n\n"),L.slice(cut).join("\n").trim()]:[t,""]}
   function message(c,m,open){
     const b=M.body.get(c.id),t=b&&b.t[m.id],[main,rest]=split(t??m.snip);
-    return `<details class="ml-m${m.mine?" mine":""}" ${open?"open":""} data-mlm="${esc(m.id)}"><summary><b>${m.mine?"You":esc(m.name||m.who)}</b><span class="s">${esc(m.snip)}</span><time>${esc(whenFull(m.at))}</time></summary>
+    return `<details class="ml-m${m.mine?" mine":""}" ${open?"open":""} data-mlm="${esc(m.id)}"><summary><b>${m.mine?"You":esc(c.name)}</b><span class="s">${esc(m.snip)}</span><time>${esc(whenFull(m.at))}</time></summary>
       <div class="ml-t">${esc(main)}${t==null?(b&&b.err?"\n\nCouldn't open the rest. Check your connection.":"…"):""}</div>
       ${rest?`<details class="ml-q"><summary>Earlier emails</summary><div class="ml-t">${esc(rest)}</div></details>`:""}
       ${m.files.length?`<p class="ml-f"><b>Attached:</b> ${m.files.map(esc).join(", ")}. Open it in Gmail to see ${m.files.length===1?"it":"them"}.</p>`:""}</details>`}
@@ -118,13 +122,16 @@ const lwMail=(()=>{
   function trouble(){const s=M.status;if(!s||!s.on)return "";
     return s.error?`<div class="banner"><span><b>The last Gmail check had a problem.</b> ${esc(s.error)}</span></div>`
       :late(s)?`<div class="banner"><span><b>Gmail hasn't checked in since ${esc(whenFull(s.last))}.</b> New emails may be missing here. They're still safe in Gmail.</span><button class="btn small ghost" data-act="mlSetup">Fix it</button></div>`:""}
+  // Newest or oldest first, remembered on this device
+  const KEY_SORT="lwOrders.mailsort.v1";let oldest=false;try{oldest=localStorage.getItem(KEY_SORT)==="old"}catch(_){}
   function page(){
     const s=M.status;if(view.mail&&conv(view.mail))return pageThread(conv(view.mail));view.mail=null;
     const head=`<div class="pagehead"><h1>Emails</h1></div>`;
     if(!s)return head+`<p class="muted">${esc(M.err||"Checking your emails…")}</p>`;
     if(!s.on&&!M.by.size)return head+`<div class="empty"><b>Customer emails, next to the work they're about</b>Connect Gmail once, and emails match themselves to your quotes and orders.<div style="margin-top:12px"><button class="btn" data-act="mlSetup">Set it up</button></div></div>`;
-    const A=all(),open=A.filter(c=>!c.hidden),need=c=>{const W=where(c);return !W.o&&!W.none},F=[["all","All",open],["new","Unread",open.filter(c=>c.unread)],["sort","To match",open.filter(need)],["hid","Hidden",A.filter(c=>c.hidden)]],f=F.find(x=>x[0]===view.mf)||F[0],L=f[2].slice(0,view.mn||60);
-    return `${head}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>x[0]!=="hid"||x[2].length||f===x).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
+    const A=all(),open=A.filter(c=>!c.hidden),need=c=>{const W=where(c);return !W.o&&!W.none},F=[["all","All",open],["new","Unread",open.filter(c=>c.unread)],["sort","To match",open.filter(need)],["hid","Hidden",A.filter(c=>c.hidden)]],f=F.find(x=>x[0]===view.mf)||F[0],L=(oldest?[...f[2]].reverse():f[2]).slice(0,view.mn||60);
+    const sort=`<div class="pagehead"><h1>Emails</h1>${f[2].length>1?`<button class="btn ghost small" data-act="mlSort" aria-label="Sorted by date, ${oldest?"oldest":"newest"} first. Tap to change">${oldest?"↑ Oldest first":"↓ Newest first"}</button>`:""}</div>`;
+    return `${sort}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>x[0]!=="hid"||x[2].length||f===x).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
       ${L.length?`<div class="ml-list">${L.map(c=>`<button class="ml-row${c.unread?" new":""}" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span>${chip(c)}</button>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
         :`<div class="empty"><b>${open.length?"Nothing here":"No emails yet"}</b>${open.length?"Pick another filter.":s.last?`Give an enquiry the <strong>Live Enquiries</strong> label in Gmail and it appears here within 10 minutes.`:"Waiting for the first check from Gmail."}</div>`}`}
   function pageThread(c){return `<button class="back" data-act="mlBack">← Emails</button><div class="ml-page" id="mlThread" data-id="${esc(c.id)}">${thread(c)}</div>`}
@@ -148,7 +155,7 @@ const lwMail=(()=>{
   const shopMail=()=>low({...DEFAULT_QUOTE,...(db.settings.quote||{})}.email);
   function steps(){return `<ol class="ml-steps"><li><button class="btn small" data-act="mlCopy">Copy the script</button></li>
       <li>Open <a class="extlink" style="margin:0" href="https://script.google.com/create?authuser=${encodeURIComponent(shopMail())}" target="_blank" rel="noopener">a new Google script ↗</a> . The account at the top right must be the Gmail your customers write to${shopMail()?`: <b style="overflow-wrap:anywhere">${esc(shopMail())}</b>`:""}. Switch if it isn't.</li>
-      <li>Delete what's in the big box, paste yours in, and press the <b>Save</b> icon.</li>
+      <li>Click in the big box and press <b>Ctrl + A</b>, then <b>Delete</b>, so it's completely empty. Paste yours in and press the <b>Save</b> icon. If you can still see <b>function myFunction</b>, empty it and paste again.</li>
       <li>Choose <b>setUp</b> in the list next to Debug, then press <b>Run</b>.</li>
       <li>Google asks for permission. Because it's your own script, it says it isn't verified: press <b>Advanced</b>, then <b>Go to Untitled project</b>, then allow it.</li></ol>
     <p class="hint" style="margin:0 0 10px">Google's page lists everything a Gmail script could do, including sending and deleting. This one only reads, and you can see all of it below.</p>
@@ -180,6 +187,7 @@ const lwMail=(()=>{
       case "mlBack":go({page:"emails",mail:null});break;
       case "mlUnread":{const u=unread();go({page:"emails",mail:u.length===1?u[0].id:null,mf:"new"});break}
       case "mlFilter":view.mf=b.dataset.f;view.mn=60;render();break;
+      case "mlSort":oldest=!oldest;try{localStorage.setItem(KEY_SORT,oldest?"old":"new")}catch(_){}view.mn=60;render();break;
       case "mlMoreRows":view.mn=(view.mn||60)+60;render();break;
       case "mlMore":M.more.add(id);boxes();break;
       case "mlPick":put(id,b.dataset.o);break;

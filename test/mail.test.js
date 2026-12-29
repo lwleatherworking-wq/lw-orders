@@ -53,7 +53,7 @@ test("the Gmail script: labelled enquiries, open customers, contact forms, and n
     { id: "18d0000000000104", l: [mail("bank@x.co", me, "Statement", "private")] }];
   const box = t => ({ getId: () => t.id, getLastMessageDate: () => new Date(t.l.at(-1).at), getMessages: () => t.l.map(wrap) });
   const queue = []; const ctx = vm.createContext({ console: { log() {} },
-    GmailApp: { getUserLabelByName: () => label, createLabel: l => { label = l; }, getAliases: () => [], search: q => { searches.push(q); return threads.filter(t => q.startsWith("label:live-enquiries ") ? t.label : t.l.some(m => q.includes("from:" + m.from) || q.includes("to:" + m.to + " "))).map(box); } },
+    GmailApp: { getUserLabelByName: () => label, createLabel: l => { label = l; }, getAliases: () => [], search: q => { searches.push(q); return threads.filter(t => q === "label:live-enquiries" ? t.label : t.l.some(m => q.includes("from:" + m.from) || q.includes("to:" + m.to + " "))).map(box); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { assert.ok(v.length < 9000); props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: f => ({ timeBased: () => ({ everyMinutes: m => ({ create: () => triggers.push([f, m]) }) }) }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => ME }) }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
@@ -95,6 +95,9 @@ test("matching: stays put, follows your choices, and lets go of deleted orders",
   assert.deepEqual(await app(two, [em()], [{ thread: T, ord: "gone", hidden: 0, seen: 0 }]).look(), [{ thread: T, ord: "b", was: "gone" }]);
   // A second address you've put with an order counts as theirs next time
   const T2 = "18c0000000000002", x = app([{ id: "a", num: "#1001", customer: { email: "work@x.co" } }], [em(), em({ id: "18c00000000000b1", thread: T2 })], [{ thread: T, ord: "a", hidden: 0, seen: 0 }]); assert.deepEqual(await x.look(), [{ thread: T2, ord: "a", was: "" }]); });
+test("a contact form shows the customer's name, not the shop's", async () => { const form = em({ name: "Lw Leatherworking", snip: "You received a new message from your online store's contact form. Country Code: GB Name: Peter Mills Email: p@x.co Phone Number: 07" });
+  const name = async l => { const x = app([], l); await x.look(); return x.lw._.conv(T).name; };
+  assert.equal(await name([form, em({ id: "18c00000000000b2", name: "Lw Leatherworking", snip: "Thanks" })]), "Peter Mills"); assert.equal(await name([em({ name: "Lw Leatherworking" })]), "jo@x.co"); assert.equal(await name([em()]), "Jo"); });
 test("an email's new part is split from what it quotes", () => { const { split } = app([], []).lw._;
   assert.deepEqual([...split("Yes please\n\nOn Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi")], ["Yes please", "On Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi"]);
   assert.equal(split("Ok\nOn Mon, 28 Dec 2026 at 10:00, Leather Working\n<a@b.co> wrote:\n> Hi")[0], "Ok"); assert.equal(split("On Friday I'd like it\nin tan")[1], ""); assert.equal(split("> all quoted")[0], "> all quoted"); });

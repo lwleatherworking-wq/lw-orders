@@ -28,7 +28,7 @@ function checkMail() {
     const me = Session.getEffectiveUser().getEmail().toLowerCase();
     const mine = [me].concat(GmailApp.getAliases().map(function (a) { return a.toLowerCase(); }));
     const customers = send({ account: me, ask: true }).customers || [];
-    const searches = ["label:" + LABEL.toLowerCase().replace(/ /g, "-") + " newer_than:30d"];
+    const searches = ["label:" + LABEL.toLowerCase().replace(/ /g, "-")];
     for (let i = 0; i < customers.length; i += 20) {
       searches.push("{" + customers.slice(i, i + 20).map(function (a) { return "from:" + a + " to:" + a; }).join(" ") + "} newer_than:30d");
     }
