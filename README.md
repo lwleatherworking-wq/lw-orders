@@ -7,3 +7,7 @@ The order manager for LW Leatherworking.
 - `android/` is the Android app. GitHub builds it and puts each version on the Releases page.
 
 No orders, customer details or keys are stored in this repository. Keys live in GitHub's Actions secrets.
+
+## What's new
+
+The app's **More → What's new** page lists every change, from `CHANGES` near `renderChanges` in `public/app.js`. When you change the app, add a plain-English line there: under the new app version if the Android app is rebuilt, otherwise under an "Online" entry.
