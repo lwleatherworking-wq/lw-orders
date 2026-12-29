@@ -62,3 +62,6 @@ test("connect, send a copy, keep the last 30, disconnect", async () => { const {
 
 test("saying no on Google's page connects nothing", async () => { const { go } = await start();
   const r = await go("/google/back?error=access_denied&state=x", "GET", null, false); assert.equal(r.status, 200); assert.match(await r.text(), /chose not to allow/); });
+
+test("the privacy page is public", async () => { const { go } = await start();
+  const r = await go("/privacy", "GET", null, false); assert.equal(r.status, 200); assert.match(await r.text(), /drive\.file/); });
