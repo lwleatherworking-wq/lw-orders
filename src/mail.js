@@ -9,6 +9,7 @@ const MAIL_SCHEMA = [
   "CREATE INDEX IF NOT EXISTS mail_rev ON mail (rev)",
   "CREATE INDEX IF NOT EXISTS mail_thread ON mail (thread)",
   // ord: the quotes and orders it's matched to, with commas between. '' = not matched yet, '-' = you said it doesn't belong to one
+  // hidden: 1 = not from a customer, 2 = confirmed, so it's off the Emails page and lives with its order
   "CREATE TABLE IF NOT EXISTS mail_threads (thread TEXT PRIMARY KEY, ord TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS mail_threads_rev ON mail_threads (rev)",
   "CREATE TABLE IF NOT EXISTS mail_facts (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
@@ -43,7 +44,7 @@ async function customers(env, db, now) {
   const { results } = await env.DB.prepare("SELECT json_extract(body,'$.id') AS id, LOWER(TRIM(COALESCE(json_extract(body,'$.customer.email'), ''))) AS email FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.example') IS NOT 1 AND (json_extract(body,'$.status') NOT IN ('completed','cancelled') OR json_extract(body,'$.completed') >= ?) ORDER BY at DESC")
     .bind(new Date(now - RECENT * DAY).toISOString().slice(0, 10)).all();
   // …and any other address you've matched to one of them by hand
-  const { results: also } = await db.prepare("SELECT DISTINCT m.who AS email FROM mail_threads t JOIN mail m ON m.thread = t.thread WHERE t.hidden = 0 AND EXISTS (SELECT 1 FROM json_each(?) j WHERE instr(',' || t.ord || ',', ',' || j.value || ',') > 0)").bind(JSON.stringify(results.map(r => r.id))).all();
+  const { results: also } = await db.prepare("SELECT DISTINCT m.who AS email FROM mail_threads t JOIN mail m ON m.thread = t.thread WHERE t.hidden <> 1 AND EXISTS (SELECT 1 FROM json_each(?) j WHERE instr(',' || t.ord || ',', ',' || j.value || ',') > 0)").bind(JSON.stringify(results.map(r => r.id))).all();
   return [...new Set([...results, ...also].map(r => r.email).filter(okAddress))].slice(0, 200);
 }
 
@@ -92,7 +93,7 @@ export async function setThreads(env, list) {
   await db.batch(keep.map(x => {
     const has = { ord: x.ord !== undefined, hidden: x.hidden !== undefined, seen: Number.isSafeInteger(x.seen) };
     return db.prepare(`INSERT INTO mail_threads (thread, ord, hidden, seen, rev) VALUES (?1, ?2, ?3, ?4, ${NEXT}) ON CONFLICT (thread) DO UPDATE SET rev = excluded.rev${has.ord ? ", ord = excluded.ord" : ""}${has.hidden ? ", hidden = excluded.hidden" : ""}${has.seen ? ", seen = MAX(seen, excluded.seen)" : ""}${x.was === undefined ? "" : " WHERE mail_threads.ord = ?5"}`)
-      .bind(x.thread, has.ord ? x.ord : "", x.hidden ? 1 : 0, has.seen ? x.seen : 0, ...(x.was === undefined ? [] : [x.was]));
+      .bind(x.thread, has.ord ? x.ord : "", x.hidden === 2 ? 2 : x.hidden ? 1 : 0, has.seen ? x.seen : 0, ...(x.was === undefined ? [] : [x.was]));
   }));
   return { ok: true };
 }
