@@ -14,6 +14,8 @@ jobs:
       APP_PASSCODE: ${{ secrets.APP_PASSCODE }}
       SHOPIFY_CLIENT_ID: ${{ secrets.SHOPIFY_CLIENT_ID }}
       SHOPIFY_CLIENT_SECRET: ${{ secrets.SHOPIFY_CLIENT_SECRET }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
@@ -25,4 +27,4 @@ jobs:
       - name: Publish
         run: npx wrangler deploy
       - name: Pass the keys to Cloudflare
-        run: node -e 'const o={};for(const k of ["APP_PASSCODE","SHOPIFY_CLIENT_ID","SHOPIFY_CLIENT_SECRET"])o[k]=process.env[k].trim();process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk
+        run: node -e 'const o={};for(const k of ["APP_PASSCODE","SHOPIFY_CLIENT_ID","SHOPIFY_CLIENT_SECRET","GOOGLE_CLIENT_ID","GOOGLE_CLIENT_SECRET"])if((process.env[k]||"").trim())o[k]=process.env[k].trim();process.stdout.write(JSON.stringify(o))' | npx wrangler secret bulk

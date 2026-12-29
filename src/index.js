@@ -7,6 +7,7 @@ import { backUp, listBackups, readBackup, deleted, nightly, listPhotos, addPhoto
 import { listDesigns, saveDesign, dropDesign, okDesign } from "./designs.js";
 import { listLib, addLib, setLib, readLib, markLib, clearLib, okLib } from "./library.js";
 import { page, loginPage, statusPage } from "./pages.js";
+import { hasKeys, start as driveStart, finish as driveFinish, toDrive, driveStatus, disconnect } from "./drive.js";
 
 const HEAD = { "cache-control": "no-store", "x-content-type-options": "nosniff", "referrer-policy": "same-origin", "x-frame-options": "DENY",
   "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
@@ -66,6 +67,9 @@ async function api(req, env, url) {
   }
   if (path === "/api/backups") return json(m === "POST" ? { id: await backUp(env, url.searchParams.get("why") === "restore" ? "restore" : "now") } : await listBackups(env));
   if (path.startsWith("/api/backups/") && m === "GET") { const t = await readBackup(env, decodeURIComponent(path.slice(13))); return t ? raw(t) : json({ error: "That backup isn't there any more" }, 404); }
+  if (path === "/api/google" && m === "GET") return json(await driveStatus(env));
+  if (path === "/api/google/backup" && m === "POST") return json((await toDrive(env, true)) || { ok: false, error: "Google Drive isn't connected" });
+  if (path === "/api/google/off" && m === "POST") { await disconnect(env); return json({ ok: true }); }
   if (path === "/api/deleted") return raw(await deleted(env));
   if (path === "/api/photos" && m === "GET") { const ids = url.searchParams.getAll("order"); return ids.length && ids.length <= 200 && ids.every(okOrder) ? json(await listPhotos(env, ids)) : json({ error: "Which order?" }, 400); }
   if (path === "/api/photos" && m === "POST") { let p; try { p = await req.json(); } catch {} const r = await addPhoto(env, p); return json(r, r.status || 200); }
@@ -117,7 +121,7 @@ export async function status(env) {
 }
 
 export default {
-  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await clearLib(env, event.scheduledTime); },
+  async scheduled(event, env) { await setUp(env); await nightly(env, event.scheduledTime); await toDrive(env).catch(e => console.error(e)); await clearLib(env, event.scheduledTime); },
   async fetch(req, env) {
     const url = new URL(req.url), path = url.pathname, post = req.method === "POST";
     if (path === "/health") return json({ ok: true, v: await version(env, url.origin) });
@@ -133,10 +137,25 @@ export default {
         const form = await req.formData();
         return await checkPasscode(env, form.get("passcode")) ? go("/", { "set-cookie": await makeCookie(env) }) : html(loginPage("That passcode isn't right."), 401);
       }
+      // Google sends you back here, often in your phone's browser rather than the app, so it can't rely on the app's sign-in: the one-time state proves the request came from the app
+      if (path === "/google/back" && req.method === "GET") {
+        if (!hasKeys(env)) return html(page("Google Drive", "<h1>Google Drive isn't set up</h1>"), 404);
+        const err = url.searchParams.get("error");
+        if (err) return html(page("Google Drive", `<h1>Not connected</h1><p>${err === "access_denied" ? "You chose not to allow it, so nothing was connected." : "Google didn't connect it."} You can close this and try again from the app's Settings.</p><p><a class="btn" href="/#page-settings">Back to LW Orders</a></p>`));
+        try {
+          const email = await driveFinish(env, url.origin, url.searchParams.get("code") || "", url.searchParams.get("state") || "");
+          await toDrive(env, true);
+          return html(page("Google Drive", `<h1>Google Drive connected</h1><p>Backups will go to the <b>LW Orders backups</b> folder in ${email ? "the Google Drive of " + email.replace(/[<>&"]/g, "") : "your Google Drive"} every night. The first one has just been sent.</p><p>If this opened in your phone's browser, you can close it and go back to the app.</p><p><a class="btn" href="/#page-settings">Back to LW Orders</a></p>`));
+        } catch (e) {
+          if (!e.gone && !/expired|permission|ticked/.test(e.message)) console.error(e);
+          return html(page("Google Drive", `<h1>Not connected</h1><p>${String(e.message).replace(/[<>&"]/g, "")}</p><p><a class="btn" href="/#page-settings">Back to LW Orders</a></p>`), 400);
+        }
+      }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
       if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
+      if (path === "/google/start") return hasKeys(env) ? go(await driveStart(env, url.origin)) : html(page("Google Drive", "<h1>Google Drive isn't set up yet</h1><p>It needs a one-off setup first.</p>"), 404);
       if (path.startsWith("/api/")) {
         try { return await api(req, env, url); }
         catch (e) { if (e instanceof ShopifyError) return json({ error: e.message, code: "tool_error" }, 502); throw e; }
