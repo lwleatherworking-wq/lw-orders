@@ -124,6 +124,11 @@ test("a dismissed enquiry goes, and comes back if they write again or an order i
   x = app([], [em()], [{ ...D, seen: 5 }]); await x.look(); assert.deepEqual([shown(x, "all"), shown(x, "dis")], [1, 0]);
   x = app([{ id: "a", num: "#1001", customer: jo }], [em()], [D]); assert.deepEqual(await x.look(), [{ thread: T, ord: "a", was: "", many: 1, hidden: 0 }]); assert.equal(shown(x, "all"), 1);
   const { go } = await start(); await go("/api/mail/threads", "POST", { threads: [{ thread: T, hidden: 3 }] }); assert.equal((await go("/api/mail")).j.threads[0].hidden, 3); });
+test("a new enquiry can be made into a quote from the list, with what they asked for", async () => {
+  const x = app([], [em({ snip: "You received a new message from your online store's contact form. Country Code: GB Name: Peter Mills Email: p@x.co Phone" })]); await x.look(); assert.match(x.lw.page(), /data-act="mlQuote"/);
+  x.lw._.M.body.set(T, { t: { [msg(1).id]: "You received a new message from your online store's contact form.\r\n\r\nCountry Code:\r\nGB\r\n\r\nName:\r\nPeter Mills\r\n\r\nEmail:\r\np@x.co\r\n\r\nPhone Number:\r\n07766 000000\r\n\r\nComment:\r\nHi Luke,\r\nA clasp please\r\n" } });
+  const f = await x.lw._.asked(x.lw._.conv(T)); assert.equal(f.phone, "07766 000000"); assert.match(f.text, /:\nHi Luke,\nA clasp please$/);
+  const y = app([], [em()]); await y.look(); y.lw._.M.body.set(T, { t: { [msg(1).id]: "A cushion, 31 inch" } }); assert.match((await y.lw._.asked(y.lw._.conv(T))).text, /"A belt":\nA cushion, 31 inch$/); });
 test("an email's new part is split from what it quotes", () => { const { split } = app([], []).lw._;
   assert.deepEqual([...split("Yes please\n\nOn Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi")], ["Yes please", "On Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi"]);
   assert.equal(split("Ok\nOn Mon, 28 Dec 2026 at 10:00, Leather Working\n<a@b.co> wrote:\n> Hi")[0], "Ok"); assert.equal(split("On Friday I'd like it\nin tan")[1], ""); assert.equal(split("> all quoted")[0], "> all quoted"); });

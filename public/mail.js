@@ -149,7 +149,7 @@ const lwMail=(()=>{
     const F=[["all","Live",open],["new","Unread",pick(x=>x.c.unread)],["sort","To match",pick(un)],["quo","Quotes",pick(with1(isQ))],["ord","Orders",pick(with1(o=>!isQ(o)))],["conf","To confirm",conf],["done","Finished",filed],["dis","Dismissed",dis],["hid","Hidden",hid]],f=F.find(x=>x[0]===view.mf)||F[0],L=(oldest?[...f[2]].reverse():f[2]).slice(0,view.mn||60);
     const sort=`<div class="pagehead"><h1>Emails</h1>${f[2].length>1?`<button class="btn ghost small" data-act="mlSort" aria-label="Sorted by date, ${oldest?"oldest":"newest"} first. Tap to change">${oldest?"↑ Oldest first":"↓ Newest first"}</button>`:""}</div>`;
     return `${sort}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>f===x||(!["hid","done","dis"].includes(x[0])&&(x[0]!=="conf"||x[2].length))).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
-      ${L.length?`<div class="ml-list">${L.map(c=>`<div class="ml-row${c.unread?" new":""}"><button class="ml-go" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span></button><span class="ml-rb">${chip(c)}${!c.filed&&!c.hidden&&where(c).o?`<button class="btn small" data-act="mlOk" data-id="${esc(c.id)}">Confirm</button>`:c.dismissed&&!c.unread?`<button class="btn small ghost" data-act="mlBackIn" data-id="${esc(c.id)}">Put back</button>`:!c.hidden&&!where(c).o&&!where(c).none?`<button class="btn small ghost" data-act="mlDis" data-id="${esc(c.id)}">Dismiss</button>`:""}</span></div>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
+      ${L.length?`<div class="ml-list">${L.map(c=>`<div class="ml-row${c.unread?" new":""}"><button class="ml-go" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span></button><span class="ml-rb">${chip(c)}${!c.filed&&!c.hidden&&where(c).o?`<button class="btn small" data-act="mlOk" data-id="${esc(c.id)}">Confirm</button>`:c.dismissed&&!c.unread?`<button class="btn small ghost" data-act="mlBackIn" data-id="${esc(c.id)}">Put back</button>`:!c.hidden&&!where(c).o&&!where(c).none?`<span class="ml-do"><button class="btn small ghost" data-act="mlDis" data-id="${esc(c.id)}">Dismiss</button>${where(c).ask.length?"":`<button class="btn small flame" data-act="mlQuote" data-id="${esc(c.id)}">Make a quote</button>`}</span>`:""}</span></div>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
         :`<div class="empty"><b>${open.length?"Nothing here":A.length?"Nothing live":"No emails yet"}</b>${open.length?"Pick another filter.":A.length?"Emails for finished orders are on the orders themselves. New replies show here until you've read them.":s.last?`Give an enquiry the <strong>Live Enquiries</strong> label in Gmail and it appears here within 10 minutes.`:"Waiting for the first check from Gmail."}</div>`}
       ${filed.length||hid.length||dis.length?`<p class="ml-more">${[["done",filed.length,"for finished work"],["dis",dis.length,"dismissed"],["hid",hid.length,"hidden"]].filter(x=>x[1]&&f[0]!==x[0]).map(x=>`<button class="lnk" data-act="mlFilter" data-f="${x[0]}">Show ${x[1]} ${x[2]}</button>`).join("")}</p>`:""}`}
   function pageThread(c){return `<button class="back" data-act="mlBack">← Emails</button><div class="ml-page" id="mlThread" data-id="${esc(c.id)}">${thread(c)}</div>`}
@@ -196,6 +196,13 @@ const lwMail=(()=>{
   setInterval(()=>{if(M.status&&M.status.on&&!M.status.last&&view.page==="settings"&&document.visibilityState==="visible")load(true)},5000);
 
   /* ---- taps ---- */
+  // Their first message, for the notes on a new quote. A website form has a phone number in it too
+  async function asked(c){
+    const m=c.msgs.find(x=>!x.mine);if(!m)return{phone:"",text:""};
+    try{await Promise.race([bodies(c.id),new Promise(r=>setTimeout(r,4000))])}catch(_){}
+    const b=M.body.get(c.id),t=split(b&&b.t[m.id]||m.snip)[0],form=/contact form/i.test(t),get=k=>(new RegExp("(?:^|\\n)\\s*"+k+":\\s*([\\s\\S]*?)(?=\\n\\s*(?:Country Code|Name|Email|Phone Number|Phone|Comment|Body):|$)","i").exec(t)||[])[1]?.trim()||"";
+    const text=form&&(get("Comment")||get("Body"))||t;
+    return{phone:form?(get("Phone Number")||get("Phone")).slice(0,30):"",text:`From their email on ${fmtShort(dayOf(m.at))}${form?"":`, "${bare(m.subject)}"`}:\n${text.slice(0,2000)}`}}
   const arm=k=>{if(M.arm===k){M.arm="";return true}M.arm=k;render();setTimeout(()=>{if(M.arm===k){M.arm="";if(view.page==="settings")safeRender()}},5000);return false};
   // Choosing for yourself confirms it. Taking the last order off puts it back on the Emails page
   const save1=(id,os,hidden=2,more={})=>change(id,{...more,ord:os.length?[...new Set(os.map(o=>o.id))].slice(0,20).join(","):"-",hidden});
@@ -233,7 +240,9 @@ const lwMail=(()=>{
       case "mlQuote":{const c=conv(id);if(!c)break;
         if(DRAFT){toast("Finish or discard the quote you've started first");go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break}
         const past=owned(c.who).sort((x,y)=>(y.created||"").localeCompare(x.created||""))[0];
+        const F=await asked(c);if(DRAFT)break;
         DRAFT=newOrder();DRAFT.status="enquiry";Object.assign(DRAFT.customer,{name:past&&past.customer.name||(c.name.includes("@")?"":c.name),email:c.who,phone:past&&past.customer.phone||"",address:past&&past.customer.address||"",source:past?"Repeat customer":"Email"});
+        if(!DRAFT.customer.phone)DRAFT.customer.phone=F.phone;DRAFT.notes=F.text;
         M.draft=id;go({page:"order",id:DRAFT.id,tab:"info",from:"quotes",ci:-1});break}
       case "mlNew":if(M.status&&M.status.on&&!arm("new"))break;
         try{M.script=await lwMailbox.script();M.status={...M.status,on:true,last:0,error:""}}catch(e){toast(e&&e.message||"Couldn't make the script. Try again shortly.")}render();break;
@@ -250,5 +259,5 @@ const lwMail=(()=>{
   return{load,look,settle,page,box,card,shows,digest,banner,settings,setDigest,setBad,act,unread:()=>unread().length,
     back:()=>{if(view.page==="emails"&&view.mail){go({page:"emails",mail:null});return true}return false},
     made:o=>{const id=M.draft;M.draft=null;const c=id&&conv(id);if(c)save1(id,[...where(c).os.filter(x=>x!==o),o]).then(draw)},dropped:()=>{M.draft=null},
-    _:{M,guess,where,conv,split}}
+    _:{M,guess,where,conv,split,asked}}
 })();
