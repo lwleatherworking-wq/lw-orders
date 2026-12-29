@@ -8,7 +8,7 @@ const MAIL_SCHEMA = [
   "CREATE TABLE IF NOT EXISTS mail (id TEXT PRIMARY KEY, thread TEXT NOT NULL, who TEXT NOT NULL, name TEXT NOT NULL, mine INTEGER NOT NULL, subject TEXT NOT NULL, snip TEXT NOT NULL, body TEXT NOT NULL, files TEXT NOT NULL, at INTEGER NOT NULL, rev INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS mail_rev ON mail (rev)",
   "CREATE INDEX IF NOT EXISTS mail_thread ON mail (thread)",
-  // ord: the quote or order it's matched to. '' = not matched yet, '-' = you said it doesn't belong to one
+  // ord: the quotes and orders it's matched to, with commas between. '' = not matched yet, '-' = you said it doesn't belong to one
   "CREATE TABLE IF NOT EXISTS mail_threads (thread TEXT PRIMARY KEY, ord TEXT NOT NULL DEFAULT '', hidden INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0, rev INTEGER NOT NULL)",
   "CREATE INDEX IF NOT EXISTS mail_threads_rev ON mail_threads (rev)",
   "CREATE TABLE IF NOT EXISTS mail_facts (k TEXT PRIMARY KEY, v TEXT NOT NULL)",
@@ -43,7 +43,7 @@ async function customers(env, db, now) {
   const { results } = await env.DB.prepare("SELECT json_extract(body,'$.id') AS id, LOWER(TRIM(COALESCE(json_extract(body,'$.customer.email'), ''))) AS email FROM docs WHERE gone = 0 AND id <> 'meta' AND json_extract(body,'$.example') IS NOT 1 AND (json_extract(body,'$.status') NOT IN ('completed','cancelled') OR json_extract(body,'$.completed') >= ?) ORDER BY at DESC")
     .bind(new Date(now - RECENT * DAY).toISOString().slice(0, 10)).all();
   // …and any other address you've matched to one of them by hand
-  const { results: also } = await db.prepare("SELECT DISTINCT m.who AS email FROM mail_threads t JOIN mail m ON m.thread = t.thread WHERE t.hidden = 0 AND t.ord IN (SELECT value FROM json_each(?))").bind(JSON.stringify(results.map(r => r.id))).all();
+  const { results: also } = await db.prepare("SELECT DISTINCT m.who AS email FROM mail_threads t JOIN mail m ON m.thread = t.thread WHERE t.hidden = 0 AND EXISTS (SELECT 1 FROM json_each(?) j WHERE instr(',' || t.ord || ',', ',' || j.value || ',') > 0)").bind(JSON.stringify(results.map(r => r.id))).all();
   return [...new Set([...results, ...also].map(r => r.email).filter(okAddress))].slice(0, 200);
 }
 
@@ -82,12 +82,14 @@ export async function readThread(env, thread) {
   const { results } = await (await box(env)).prepare("SELECT id, body FROM mail WHERE thread = ? ORDER BY at, id").bind(thread).all();
   return { bodies: Object.fromEntries(results.map(r => [r.id, r.body])) };
 }
-const okOrd = s => s === "" || s === "-" || (typeof s === "string" && /^[A-Za-z0-9_\-.~:@+]{1,120}$/.test(s));
+const okOrd = s => s === "" || s === "-" || (typeof s === "string" && s.length <= 2500 && /^[A-Za-z0-9_\-.~:@+]{1,120}(,[A-Za-z0-9_\-.~:@+]{1,120}){0,19}$/.test(s));
 // Changes to conversations: which order, read, hidden. "was" makes an automatic match give way to anything decided since
 export async function setThreads(env, list) {
   const L = (Array.isArray(list) ? list : []).slice(0, 40), db = await box(env);
   if (!L.length || !L.every(x => okThread(x?.thread) && (x.ord === undefined || okOrd(x.ord)) && (x.was === undefined || okOrd(x.was)))) return { status: 400, error: "That isn't a conversation" };
-  await db.batch(L.map(x => {
+  // An app that hasn't refreshed yet doesn't know about several orders at once, so it can't undo them
+  const keep = L.filter(x => !(x.was?.includes(",") && !x.many)); if (!keep.length) return { ok: true };
+  await db.batch(keep.map(x => {
     const has = { ord: x.ord !== undefined, hidden: x.hidden !== undefined, seen: Number.isSafeInteger(x.seen) };
     return db.prepare(`INSERT INTO mail_threads (thread, ord, hidden, seen, rev) VALUES (?1, ?2, ?3, ?4, ${NEXT}) ON CONFLICT (thread) DO UPDATE SET rev = excluded.rev${has.ord ? ", ord = excluded.ord" : ""}${has.hidden ? ", hidden = excluded.hidden" : ""}${has.seen ? ", seen = MAX(seen, excluded.seen)" : ""}${x.was === undefined ? "" : " WHERE mail_threads.ord = ?5"}`)
       .bind(x.thread, has.ord ? x.ord : "", x.hidden ? 1 : 0, has.seen ? x.seen : 0, ...(x.was === undefined ? [] : [x.was]));

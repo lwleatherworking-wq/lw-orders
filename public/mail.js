@@ -21,7 +21,7 @@ const lwMail=(()=>{
   /* ---- which quote or order? ---- */
   // Orders for this address: it's on the order, or you've put their emails with that order before
   function owned(who){
-    const by=new Set();M.link.forEach((k,id)=>{const l=M.by.get(id);if(k.ord&&k.ord!=="-"&&!k.hidden&&l&&l[l.length-1].who===who)by.add(k.ord)});
+    const by=new Set();M.link.forEach((k,id)=>{const l=M.by.get(id);if(k.ord&&k.ord!=="-"&&!k.hidden&&l&&l[l.length-1].who===who)k.ord.split(",").forEach(x=>by.add(x))});
     return db.orders.filter(o=>!o.example&&(low(o.customer.email)===who||by.has(o.id)))}
   const recent=(o,at)=>isActive(o)||(!!o.completed&&o.completed>=dayOf(at-30*DAY));
   // {o}: sure of it. {ask}: more than one it could be. Neither: a new enquiry
@@ -33,23 +33,26 @@ const lwMail=(()=>{
     if(live.length===1)return{o:live[0]};
     const ask=[...new Set([...live,...named.filter(o=>recent(o,c.last.at))])];   // a number from someone with a different address is only a suggestion
     return{ask,past:mine.length}}
+  // A conversation can be about several: os is all of them, o the first
+  const kept=k=>!k||k==="-"?[]:k.split(",").map(id=>db.orders.find(x=>x.id===id)).filter(Boolean);
   function where(c){
-    const k=(M.link.get(c.id)||{}).ord||"";if(k==="-")return{none:true};
-    const o=k&&db.orders.find(x=>x.id===k);return o?{o}:guess(c)}
+    const k=(M.link.get(c.id)||{}).ord||"";if(k==="-")return{none:true,os:[]};
+    const os=kept(k);if(os.length)return{o:os[0],os};
+    const g=guess(c);return{...g,os:g.o?[g.o]:[]}}
   // A sure match is kept, so the conversation stays with that order whatever comes later
   let settling=false;
   async function settle(){
     if(settling||!db||P.mode!=="online"||!M.by.size)return;
     const todo=[];
-    for(const c of all()){if(c.hidden)continue;const was=(M.link.get(c.id)||{}).ord||"";if(was==="-"||(was&&db.orders.some(o=>o.id===was)))continue;
-      const g=guess(c);if(g.o)todo.push({thread:c.id,ord:g.o.id,was});if(todo.length===40)break}
+    for(const c of all()){if(c.hidden)continue;const was=(M.link.get(c.id)||{}).ord||"";if(was==="-"||kept(was).length)continue;
+      const g=guess(c);if(g.o)todo.push({thread:c.id,ord:g.o.id,was,many:1});if(todo.length===40)break}
     if(!todo.length)return;settling=true;todo.forEach(x=>local(x.thread,{ord:x.ord}));
     try{await lwMailbox.set(todo)}catch(_){todo.forEach(x=>local(x.thread,{ord:x.was}))}finally{setTimeout(()=>{settling=false},3000)}
     draw()}
   const local=(id,p)=>M.link.set(id,{ord:"",hidden:0,seen:0,...(M.link.get(id)||{}),...p});
   async function change(id,p){const was={...(M.link.get(id)||{ord:"",hidden:0,seen:0})};local(id,p);
     try{await lwMailbox.set([{thread:id,...p}]);return true}catch(e){M.link.set(id,was);toast(e&&e.message||"That didn't save. Try again shortly.");draw();return false}}
-  const forOrder=o=>o===DRAFT?all().filter(c=>c.id===M.draft):all().filter(c=>!c.hidden&&where(c).o===o);
+  const forOrder=o=>o===DRAFT?all().filter(c=>c.id===M.draft):all().filter(c=>!c.hidden&&where(c).os.includes(o));
   const unread=()=>all().filter(c=>c.unread);
 
   /* ---- fetching ---- */
@@ -96,12 +99,20 @@ const lwMail=(()=>{
       ${m.files.length?`<p class="ml-f"><b>Attached:</b> ${m.files.map(esc).join(", ")}. Open it in Gmail to see ${m.files.length===1?"it":"them"}.</p>`:""}</details>`}
   const label=o=>`${isQuote(o)&&["enquiry","quoted"].includes(o.status)?qnum(o):o.num} · ${o.item||"No item yet"}${o.customer.name?` · ${o.customer.name}`:""}`;
   const short=o=>`${["enquiry","quoted"].includes(o.status)?qnum(o):esc(o.num)}`;
+  const brief=o=>label(o).split(" · ").slice(0,2).join(" · ");
   function picker(c,W){
-    const used=new Set(),G=(t,l)=>{l=l.filter(o=>!used.has(o.id));l.forEach(o=>used.add(o.id));return l.length?`<optgroup label="${t}">${l.map(o=>`<option value="${esc(o.id)}" ${W.o===o?"selected":""}>${esc(label(o).slice(0,90))}</option>`).join("")}</optgroup>`:""};
+    const used=new Set(W.os.map(o=>o.id)),G=(t,l)=>{l=l.filter(o=>!used.has(o.id));l.forEach(o=>used.add(o.id));return l.length?`<optgroup label="${t}">${l.map(o=>`<option value="${esc(o.id)}">${esc(label(o).slice(0,90))}</option>`).join("")}</optgroup>`:""};
     const L=db.orders.filter(o=>!o.example).sort((a,b)=>numOf(b.num)-numOf(a.num)),q=o=>["enquiry","quoted"].includes(o.status),mine=owned(c.who);
-    return `<select data-mlto="${esc(c.id)}" aria-label="Quote or order for this conversation"><option value="" ${W.o||W.none?"":"selected"} disabled>Choose a quote or order…</option>
-      ${W.o?G("Matched to",[W.o]):""}${G("This customer",L.filter(o=>mine.includes(o)))}${G("Open quotes",L.filter(q))}${G("Open orders",L.filter(o=>isActive(o)&&!q(o)))}${G("Finished in the last 60 days",L.filter(o=>!isActive(o)&&o.completed>=addDays(-60)))}
-      <option value="-" ${W.none?"selected":""}>Not about a quote or order</option></select>`}
+    return `<select data-mlto="${esc(c.id)}" aria-label="Add a quote or order to this conversation"><option value="" selected disabled>${W.os.length?"Add another quote or order…":"Choose a quote or order…"}</option>
+      ${G("This customer",L.filter(o=>mine.includes(o)))}${G("Open quotes",L.filter(q))}${G("Open orders",L.filter(o=>isActive(o)&&!q(o)))}${G("Finished",L.filter(o=>!isActive(o)).slice(0,150))}
+      ${W.none?"":`<option value="-">Not about a quote or order</option>`}</select>`}
+  const isQ=o=>["enquiry","quoted"].includes(o.status);
+  // The quotes and orders a conversation is with: open one, take one off, or add more
+  function linked(c,W,here){
+    const more=owned(c.who).filter(o=>!W.os.includes(o)).sort((a,b)=>numOf(b.num)-numOf(a.num)).slice(0,5);
+    return `<div class="ml-os">${W.os.map(o=>`<div class="ml-o"><span><b>${esc(brief(o))}</b><small>${o===here?"This one · ":""}${esc(STATUS[o.status])}${o.due&&isActive(o)?` · due ${fmtShort(o.due)}`:""}</small></span><span class="ml-ob">${o===here?"":`<button class="btn small" data-act="open" data-id="${esc(o.id)}" data-tab="${isQ(o)?"quote":"info"}" data-from="emails">Open</button>`}<button class="x" data-act="mlOff1" data-id="${esc(c.id)}" data-o="${esc(o.id)}" aria-label="Take ${esc(o.num)} off this conversation">×</button></span></div>`).join("")}</div>
+      ${more.length?`<p class="hint" style="margin:12px 0 6px">Also about another of theirs? Tap to add it.</p><div class="ml-ask">${more.map(o=>`<button class="btn ghost small" data-act="mlPick" data-id="${esc(c.id)}" data-o="${esc(o.id)}">+ ${esc(brief(o))}</button>`).join("")}</div>`:""}
+      <div style="margin-top:12px">${picker(c,W)}</div>`}
   const links=c=>`<a class="btn" href="mailto:${encodeURIComponent(c.who).replace(/%40/g,"@")}?subject=${encodeURIComponent("Re: "+c.subject)}">Reply</a>
     <a class="btn ghost" href="https://mail.google.com/mail/?authuser=${encodeURIComponent(M.status&&M.status.account||"")}#all/${esc(c.id)}" target="_blank" rel="noopener">Open in Gmail</a>`;
   function messages(c){
@@ -112,13 +123,13 @@ const lwMail=(()=>{
     const L=forOrder(o);
     if(!L.length)return `<p class="hint" style="margin:0">${low(o.customer.email)?`No emails from ${esc(o.customer.email.trim())} yet. New ones appear here by themselves, usually within 10 minutes.`:"Add the customer's email address and their emails will appear here."}</p>`;
     return L.map(c=>`<div class="ml-c" data-conv="${esc(c.id)}"><h3>${esc(c.subject)}</h3>${messages(c)}
-      <div class="ml-a">${links(c)}</div>${o===DRAFT?"":`<details class="more"><summary>Move to another quote or order</summary>${picker(c,{o})}</details>`}</div>`).join("")}
+      <div class="ml-a">${links(c)}</div>${o===DRAFT?"":`${where(c).os.length>1?`<p class="hint" style="margin:10px 0 0">Also with ${where(c).os.filter(x=>x!==o).map(x=>`<button class="lnk" data-act="open" data-id="${esc(x.id)}">${esc(brief(x))}</button>`).join(", ")}</p>`:""}<details class="more"><summary>Add or change orders</summary>${linked(c,where(c),o)}</details>`}</div>`).join("")}
   const shows=o=>!!(M.status&&M.status.on)&&(forOrder(o).length>0||(isActive(o)&&!!low(o.customer.email)));
   function digest(o){const L=forOrder(o),u=L.filter(c=>c.unread).length,k=L.reduce((a,c)=>a+c.msgs.length,0);return[u?`${plural(u,"new email")}`:k?plural(k,"email"):"None yet",k>0&&isActive(o)]}
   const card=o=>forOrder(o).length?`<section class="card"><h2>Emails</h2><div data-mailbox="${esc(o.id)}">${box(o)}</div></section>`:"";
 
   // The Emails page
-  function chip(c){const W=where(c);return W.o?`<span class="pill st-${W.o.status}">${short(W.o)} · ${STATUS[W.o.status]}</span>`:W.none?`<span class="pill ml-n">No order</span>`:W.ask.length?`<span class="pill ml-w">Which one?</span>`:`<span class="pill ml-w">${W.past?"Past customer":"New enquiry"}</span>`}
+  function chip(c){const W=where(c);return W.os.length>1?`<span class="pill st-${W.o.status}">${W.os.slice(0,3).map(short).join(", ")}${W.os.length>3?` +${W.os.length-3}`:""}</span>`:W.o?`<span class="pill st-${W.o.status}">${short(W.o)} · ${STATUS[W.o.status]}</span>`:W.none?`<span class="pill ml-n">No order</span>`:W.ask.length?`<span class="pill ml-w">Which one?</span>`:`<span class="pill ml-w">${W.past?"Past customer":"New enquiry"}</span>`}
   function trouble(){const s=M.status;if(!s||!s.on)return "";
     return s.error?`<div class="banner"><span><b>The last Gmail check had a problem.</b> ${esc(s.error)}</span></div>`
       :late(s)?`<div class="banner"><span><b>Gmail hasn't checked in since ${esc(whenFull(s.last))}.</b> New emails may be missing here. They're still safe in Gmail.</span><button class="btn small ghost" data-act="mlSetup">Fix it</button></div>`:""}
@@ -139,9 +150,9 @@ const lwMail=(()=>{
     const W=where(c),first=(c.name.includes("@")?"":c.name.split(/\s+/)[0]);
     const pick=t=>`<div style="margin-top:12px"><label>${t}</label>${picker(c,W)}</div>`,quote=(cls="")=>`<button class="btn ${cls}" data-act="mlQuote" data-id="${esc(c.id)}">Make a quote</button>`;
     const match=c.hidden?`<p style="margin:0 0 10px">You hid this as not from a customer.</p><button class="btn ghost" data-act="mlShow" data-id="${esc(c.id)}">Put it back</button>`
-      :W.o?`<div class="ml-o"><span><b>${esc(label(W.o).split(" · ").slice(0,2).join(" · "))}</b><small>${esc(STATUS[W.o.status])}${W.o.due&&isActive(W.o)?` · due ${fmtShort(W.o.due)}`:""}</small></span><button class="btn" data-act="open" data-id="${esc(W.o.id)}" data-tab="${["enquiry","quoted"].includes(W.o.status)?"quote":"info"}" data-from="emails">Open</button></div><details class="more"><summary>Wrong one? Move it</summary>${picker(c,W)}<div style="margin-top:10px">${quote("ghost")}</div></details>`
+      :W.o?`${linked(c,W)}<details class="more"><summary>Something new?</summary>${quote("ghost")}</details>`
       :W.none?`<p style="margin:0">Kept, but not about a quote or order.</p>${pick("Change to")}`
-      :W.ask.length?`<p style="margin:0 0 10px"><b>Which one is this about?</b></p><div class="ml-ask">${W.ask.slice(0,6).map(o=>`<button class="btn ghost" data-act="mlPick" data-id="${esc(c.id)}" data-o="${esc(o.id)}">${esc(label(o))}</button>`).join("")}</div><details class="more"><summary>None of these</summary>${picker(c,W)}<div style="margin-top:10px">${quote("ghost")}</div></details>`
+      :W.ask.length?`<p style="margin:0 0 10px"><b>Which is this about?</b> You can add more than one.</p><div class="ml-ask">${W.ask.length>1&&W.ask.length<=6?`<button class="btn" data-act="mlAll" data-id="${esc(c.id)}">${W.ask.length===2?"Both of these":`All ${W.ask.length} of these`}</button>`:""}${W.ask.slice(0,6).map(o=>`<button class="btn ghost" data-act="mlPick" data-id="${esc(c.id)}" data-o="${esc(o.id)}">${esc(label(o))}</button>`).join("")}</div><details class="more"><summary>None of these</summary>${picker(c,W)}<div style="margin-top:10px">${quote("ghost")}</div></details>`
       :`<p style="margin:0 0 10px"><b>${W.past?`${first?esc(first):"They"} ${first?"has":"have"} ordered before`:"New enquiry"}.</b> ${W.past?"Nothing is open for them now.":"This address isn't on a quote or order yet."}</p>${quote()}${pick("Or add it to one you've made")}`;
     return `<h1>${esc(c.subject)}</h1><p class="muted" style="margin:4px 0 14px;overflow-wrap:anywhere">${c.name!==c.who?esc(c.name)+" · ":""}${esc(c.who)}</p>
       <section class="card">${match}</section>
@@ -175,10 +186,13 @@ const lwMail=(()=>{
 
   /* ---- taps ---- */
   const arm=k=>{if(M.arm===k){M.arm="";return true}M.arm=k;render();setTimeout(()=>{if(M.arm===k){M.arm="";if(view.page==="settings")safeRender()}},5000);return false};
+  const save1=(id,os)=>change(id,{ord:os.length?[...new Set(os.map(o=>o.id))].slice(0,20).join(","):"-",hidden:0});
+  async function off1(id,ord){const c=conv(id);if(!c)return;const o=db.orders.find(x=>x.id===ord);if(await save1(id,where(c).os.filter(x=>x.id!==ord)))toast(`Taken off ${o?(isQ(o)?qnum(o):o.num):"that order"}`);draw()}
   async function put(id,ord){
-    const c=conv(id),o=db.orders.find(x=>x.id===ord);if(!c||(!o&&ord!=="-"))return;
-    if(o&&!low(o.customer.email)){o.customer.email=c.who;addLog(o,"Email address added from their email");save()}   // so their next email finds it too
-    if(await change(id,{ord,hidden:0}))toast(o?`Now with ${["enquiry","quoted"].includes(o.status)?qnum(o):o.num}`:"Kept without an order");
+    const c=conv(id),L=ord.split(",").map(x=>db.orders.find(y=>y.id===x)).filter(Boolean),o=L[0];if(!c||(!o&&ord!=="-"))return;
+    if(o){const was=where(c).os;for(const o of L)if(!low(o.customer.email)){o.customer.email=c.who;addLog(o,"Email address added from their email");save()}   // so their next email finds it too
+      if(await save1(id,[...was,...L]))toast(`${was.length?"Also":"Now"} with ${L.map(o=>isQ(o)?qnum(o):o.num).join(" and ")}`)}
+    else if(await save1(id,[]))toast("Kept without an order");
     draw()}
   async function act(a,b){
     const id=b.dataset.id;
@@ -191,6 +205,8 @@ const lwMail=(()=>{
       case "mlMoreRows":view.mn=(view.mn||60)+60;render();break;
       case "mlMore":M.more.add(id);boxes();break;
       case "mlPick":put(id,b.dataset.o);break;
+      case "mlAll":{const c=conv(id);if(c)put(id,(where(c).ask||[]).map(o=>o.id).join(","));break}
+      case "mlOff1":off1(id,b.dataset.o);break;
       case "mlHide":if(await change(id,{hidden:1})){toast("Hidden. It's still in Gmail.");go({page:"emails",mail:null})}break;
       case "mlShow":if(await change(id,{hidden:0})){toast("Back in your emails");settle();draw()}break;
       case "mlSetup":SET_OPEN.add("mail");go({page:"settings",from:""});document.querySelector('[data-set="mail"]')?.scrollIntoView({block:"start"});break;
@@ -213,6 +229,6 @@ const lwMail=(()=>{
 
   return{load,look,settle,page,box,card,shows,digest,banner,settings,setDigest,setBad,act,unread:()=>unread().length,
     back:()=>{if(view.page==="emails"&&view.mail){go({page:"emails",mail:null});return true}return false},
-    made:o=>{const id=M.draft;M.draft=null;if(id&&conv(id))change(id,{ord:o.id,hidden:0}).then(draw)},dropped:()=>{M.draft=null},
+    made:o=>{const id=M.draft;M.draft=null;const c=id&&conv(id);if(c)save1(id,[...where(c).os.filter(x=>x!==o),o]).then(draw)},dropped:()=>{M.draft=null},
     _:{M,guess,where,conv,split}}
 })();

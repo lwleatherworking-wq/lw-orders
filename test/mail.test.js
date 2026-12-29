@@ -92,12 +92,20 @@ test("matching: by address, by number, or it asks", async () => {
 test("matching: stays put, follows your choices, and lets go of deleted orders", async () => {
   const two = [{ id: "a", num: "#1001", customer: jo, done: 90 }, { id: "b", num: "#1002", customer: jo }];
   assert.deepEqual(await app(two, [em()], [{ thread: T, ord: "a", hidden: 0, seen: 0 }]).look(), []); assert.equal(await verdict(two, [em()], [{ thread: T, ord: "-", hidden: 0, seen: 0 }]), "none");
-  assert.deepEqual(await app(two, [em()], [{ thread: T, ord: "gone", hidden: 0, seen: 0 }]).look(), [{ thread: T, ord: "b", was: "gone" }]);
+  assert.deepEqual(await app(two, [em()], [{ thread: T, ord: "gone", hidden: 0, seen: 0 }]).look(), [{ thread: T, ord: "b", was: "gone", many: 1 }]);
   // A second address you've put with an order counts as theirs next time
-  const T2 = "18c0000000000002", x = app([{ id: "a", num: "#1001", customer: { email: "work@x.co" } }], [em(), em({ id: "18c00000000000b1", thread: T2 })], [{ thread: T, ord: "a", hidden: 0, seen: 0 }]); assert.deepEqual(await x.look(), [{ thread: T2, ord: "a", was: "" }]); });
+  const T2 = "18c0000000000002", x = app([{ id: "a", num: "#1001", customer: { email: "work@x.co" } }], [em(), em({ id: "18c00000000000b1", thread: T2 })], [{ thread: T, ord: "a", hidden: 0, seen: 0 }]); assert.deepEqual(await x.look(), [{ thread: T2, ord: "a", was: "", many: 1 }]); });
 test("a contact form shows the customer's name, not the shop's", async () => { const form = em({ name: "Lw Leatherworking", snip: "You received a new message from your online store's contact form. Country Code: GB Name: Peter Mills Email: p@x.co Phone Number: 07" });
   const name = async l => { const x = app([], l); await x.look(); return x.lw._.conv(T).name; };
   assert.equal(await name([form, em({ id: "18c00000000000b2", name: "Lw Leatherworking", snip: "Thanks" })]), "Peter Mills"); assert.equal(await name([em({ name: "Lw Leatherworking" })]), "jo@x.co"); assert.equal(await name([em()]), "Jo"); });
+test("one conversation, several orders", async () => {
+  const three = [{ id: "a", num: "#1001", customer: jo, done: 90 }, { id: "b", num: "#1002", customer: jo, done: 90 }, { id: "c", num: "#1003", customer: { email: "" } }], x = app(three, [em()], [{ thread: T, ord: "a,c", hidden: 0, seen: 0 }]);
+  assert.deepEqual(await x.look(), []); const W = x.lw._.where(x.lw._.conv(T)); assert.deepEqual([...W.os].map(o => o.id), ["a", "c"]);
+  assert.deepEqual([x.lw.digest(x.db.orders[0])[0], x.lw.digest(x.db.orders[1])[0], x.lw.digest(x.db.orders[2])[0]], ["1 new email", "None yet", "1 new email"]);
+  assert.deepEqual(await app([three[0]], [em()], [{ thread: T, ord: "gone,a", hidden: 0, seen: 0 }]).look(), []);   // one deleted: the other stays
+  const { go, post, put, key } = await start(), k = await key(), set = t => go("/api/mail/threads", "POST", { threads: [{ thread: T, ...t }] }), now = async () => (await go("/api/mail")).j.threads[0].ord;
+  await put("c", { status: "making", customer: {} }); await post({ messages: [msg(1)] }, k); assert.equal((await set({ ord: "a,c" })).status, 200); assert.deepEqual((await post({ ask: true }, k)).j.customers, ["jo@example.org"]);
+  await set({ ord: "b", was: "a,c" }); assert.equal(await now(), "a,c"); await set({ ord: "b", was: "a,c", many: 1 }); assert.equal(await now(), "b"); assert.equal((await set({ ord: "a,,c" })).status, 400); });
 test("an email's new part is split from what it quotes", () => { const { split } = app([], []).lw._;
   assert.deepEqual([...split("Yes please\n\nOn Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi")], ["Yes please", "On Mon, 28 Dec 2026 at 10:00, LW <a@b.co> wrote:\n> Hi"]);
   assert.equal(split("Ok\nOn Mon, 28 Dec 2026 at 10:00, Leather Working\n<a@b.co> wrote:\n> Hi")[0], "Ok"); assert.equal(split("On Friday I'd like it\nin tan")[1], ""); assert.equal(split("> all quoted")[0], "> all quoted"); });
