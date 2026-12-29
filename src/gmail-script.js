@@ -2,14 +2,14 @@
 // It never sends, changes or deletes an email. Plain functions, since it's read by a person before it's trusted.
 export const gmailScript = (url, key) => `/* LW Orders: customer emails
    Every 10 minutes this sends LW Orders:
-     1. emails you've given the "Customer" label
+     1. emails you've given the "Live Enquiries" label
      2. emails to or from customers with an open quote or order,
         or one finished in the last month
    It only reads. It never sends, changes or deletes an email.
    The key below belongs to your app, so don't share this script. */
 const APP = ${JSON.stringify(url)};
 const KEY = ${JSON.stringify(key)};
-const LABEL = "Customer";
+const LABEL = "Live Enquiries";
 
 // Press Run on this one, once
 function setUp() {
@@ -28,7 +28,7 @@ function checkMail() {
     const me = Session.getEffectiveUser().getEmail().toLowerCase();
     const mine = [me].concat(GmailApp.getAliases().map(function (a) { return a.toLowerCase(); }));
     const customers = send({ account: me, ask: true }).customers || [];
-    const searches = ["label:" + LABEL.toLowerCase() + " newer_than:30d"];
+    const searches = ["label:" + LABEL.toLowerCase().replace(/ /g, "-") + " newer_than:30d"];
     for (let i = 0; i < customers.length; i += 20) {
       searches.push("{" + customers.slice(i, i + 20).map(function (a) { return "from:" + a + " to:" + a; }).join(" ") + "} newer_than:30d");
     }

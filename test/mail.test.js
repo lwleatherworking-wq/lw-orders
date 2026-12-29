@@ -53,7 +53,7 @@ test("the Gmail script: labelled enquiries, open customers, contact forms, and n
     { id: "18d0000000000104", l: [mail("bank@x.co", me, "Statement", "private")] }];
   const box = t => ({ getId: () => t.id, getLastMessageDate: () => new Date(t.l.at(-1).at), getMessages: () => t.l.map(wrap) });
   const queue = []; const ctx = vm.createContext({ console: { log() {} },
-    GmailApp: { getUserLabelByName: () => label, createLabel: l => { label = l; }, getAliases: () => [], search: q => { searches.push(q); return threads.filter(t => q.startsWith("label:customer ") ? t.label : t.l.some(m => q.includes("from:" + m.from) || q.includes("to:" + m.to + " "))).map(box); } },
+    GmailApp: { getUserLabelByName: () => label, createLabel: l => { label = l; }, getAliases: () => [], search: q => { searches.push(q); return threads.filter(t => q.startsWith("label:live-enquiries ") ? t.label : t.l.some(m => q.includes("from:" + m.from) || q.includes("to:" + m.to + " "))).map(box); } },
     PropertiesService: { getScriptProperties: () => ({ getProperty: k => props[k] ?? null, setProperty: (k, v) => { assert.ok(v.length < 9000); props[k] = v; }, deleteProperty: k => { delete props[k]; } }) },
     ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: t => triggers.splice(triggers.indexOf(t), 1), newTrigger: f => ({ timeBased: () => ({ everyMinutes: m => ({ create: () => triggers.push([f, m]) }) }) }) },
     Session: { getEffectiveUser: () => ({ getEmail: () => ME }) }, LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
@@ -65,7 +65,7 @@ test("the Gmail script: labelled enquiries, open customers, contact forms, and n
       try { vm.runInContext(fn, ctx); } catch (x) { if (!short) throw x; } finally { ctx.UrlFetchApp.fetch = f; }
       if (!short) return; const first = short, r = await worker.fetch(new Request(first.u, { method: "POST", headers: { authorization: first.o.headers.Authorization }, body: first.o.payload }), e); answers.push({ status: r.status, text: await r.text() }); } };
   vm.runInContext(script, ctx); await real("setUp()");
-  assert.equal(label, "Customer"); assert.deepEqual(triggers.map(t => [...t]), [["checkMail", 10]]); assert.equal(searches[1], "{from:sam@x.co to:sam@x.co} newer_than:30d");
+  assert.equal(label, "Live Enquiries"); assert.deepEqual(triggers.map(t => [...t]), [["checkMail", 10]]); assert.equal(searches[1], "{from:sam@x.co to:sam@x.co} newer_than:30d");
   const m = (await go("/api/mail")).j.messages, by = Object.groupBy(m, x => x.who); assert.deepEqual(Object.keys(by).sort(), ["ann@x.co", "bob@x.co", "jo@x.co", "sam@x.co"]);
   assert.deepEqual(by["jo@x.co"].map(x => [x.name, x.mine, x.snip]), [["Jo Smith", 0, "Hi, can you make a bag"], ["Jo Smith", 1, "Yes"]]); assert.deepEqual(by["sam@x.co"][0].files, ["dog.jpg"]);
   assert.equal(new Set(by["bob@x.co"].map(x => x.thread)).size, 1); assert.deepEqual(by["bob@x.co"].map(x => x.snip), ["B", "Hi Bob"]); assert.notEqual(by["bob@x.co"][0].thread, by["ann@x.co"][0].thread); assert.equal(by["ann@x.co"][0].name, "Ann Lee");

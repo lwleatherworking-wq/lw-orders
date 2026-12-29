@@ -126,7 +126,7 @@ const lwMail=(()=>{
     const A=all(),open=A.filter(c=>!c.hidden),need=c=>{const W=where(c);return !W.o&&!W.none},F=[["all","All",open],["new","Unread",open.filter(c=>c.unread)],["sort","To match",open.filter(need)],["hid","Hidden",A.filter(c=>c.hidden)]],f=F.find(x=>x[0]===view.mf)||F[0],L=f[2].slice(0,view.mn||60);
     return `${head}${trouble()}<div class="chips" role="group" aria-label="Show">${F.filter(x=>x[0]!=="hid"||x[2].length||f===x).map(([k,l,c])=>`<button class="chip" data-act="mlFilter" data-f="${k}" aria-pressed="${f[0]===k}">${l} <span>${c.length}</span></button>`).join("")}</div>
       ${L.length?`<div class="ml-list">${L.map(c=>`<button class="ml-row${c.unread?" new":""}" data-act="mlOpen" data-id="${esc(c.id)}"><span class="top"><b>${esc(c.name)}</b><time>${esc(when(c.last.at))}</time></span><span class="sub">${esc(c.subject)}</span><span class="snip">${c.last.mine?"You: ":""}${esc(c.last.snip)}</span>${chip(c)}</button>`).join("")}</div>${f[2].length>L.length?`<button class="btn ghost" style="margin-top:12px" data-act="mlMoreRows">Show more</button>`:""}`
-        :`<div class="empty"><b>${open.length?"Nothing here":"No emails yet"}</b>${open.length?"Pick another filter.":s.last?`Give an enquiry the <strong>Customer</strong> label in Gmail and it appears here within 10 minutes.`:"Waiting for the first check from Gmail."}</div>`}`}
+        :`<div class="empty"><b>${open.length?"Nothing here":"No emails yet"}</b>${open.length?"Pick another filter.":s.last?`Give an enquiry the <strong>Live Enquiries</strong> label in Gmail and it appears here within 10 minutes.`:"Waiting for the first check from Gmail."}</div>`}`}
   function pageThread(c){return `<button class="back" data-act="mlBack">← Emails</button><div class="ml-page" id="mlThread" data-id="${esc(c.id)}">${thread(c)}</div>`}
   function thread(c){
     const W=where(c),first=(c.name.includes("@")?"":c.name.split(/\s+/)[0]);
@@ -145,8 +145,9 @@ const lwMail=(()=>{
   /* ---- Settings ---- */
   const setDigest=()=>{const s=M.status;return !s?"…":!s.on?"Not set up":!s.last?"Waiting for Gmail":s.error?"Had a problem":late(s)?"Stopped checking":`Checked ${ago(new Date(s.last).toISOString())}`};
   const setBad=()=>{const s=M.status;return !!(s&&s.on&&(s.error||late(s)))};
+  const shopMail=()=>low({...DEFAULT_QUOTE,...(db.settings.quote||{})}.email);
   function steps(){return `<ol class="ml-steps"><li><button class="btn small" data-act="mlCopy">Copy the script</button></li>
-      <li>Open <a class="extlink" style="margin:0" href="https://script.google.com/create" target="_blank" rel="noopener">a new Google script ↗</a> and sign in with the Gmail your customers write to.</li>
+      <li>Open <a class="extlink" style="margin:0" href="https://script.google.com/create?authuser=${encodeURIComponent(shopMail())}" target="_blank" rel="noopener">a new Google script ↗</a> . The account at the top right must be the Gmail your customers write to${shopMail()?`: <b style="overflow-wrap:anywhere">${esc(shopMail())}</b>`:""}. Switch if it isn't.</li>
       <li>Delete what's in the big box, paste yours in, and press the <b>Save</b> icon.</li>
       <li>Choose <b>setUp</b> in the list next to Debug, then press <b>Run</b>.</li>
       <li>Google asks for permission. Because it's your own script, it says it isn't verified: press <b>Advanced</b>, then <b>Go to Untitled project</b>, then allow it.</li></ol>
@@ -157,12 +158,13 @@ const lwMail=(()=>{
     const s=M.status;if(!s)return `<p class="muted" style="font-size:.9rem">${esc(M.err||"Checking…")}</p>`;
     const off=`<button class="btn ghost" data-act="mlOff">${M.arm==="off"?"Tap again to turn off":"Turn off"}</button>`,fresh=t=>`<button class="btn ${s.on?"ghost":""}" data-act="mlNew">${M.arm==="new"?"Tap again: the old script will stop":t}</button>`;
     if(M.script&&!s.last)return `<p class="hint" style="margin:0 0 12px">About 5 minutes, and easiest on your PC.</p>${steps()}${off}`;
-    if(!s.on)return `<p class="hint" style="margin:0 0 12px">Shows customers' emails on their quotes and orders. A small script in your own Gmail sends over anything you label <b>Customer</b>, plus emails to and from people with an open or recently finished quote or order. Everything else in your inbox stays private. Do this on your PC if you can.</p>${fresh("Set up customer emails")}`;
+    if(!s.on)return `<p class="hint" style="margin:0 0 12px">Shows customers' emails on their quotes and orders. A small script in your own Gmail sends over anything you label <b>Live Enquiries</b>, plus emails to and from people with an open or recently finished quote or order. Everything else in your inbox stays private. Do this on your PC if you can.</p>${fresh("Set up customer emails")}`;
     return `${s.last?`<div class="syncline"><span class="dot ${setBad()?"bad":"ok"}"></span><span>${s.account?`Connected to <strong>${esc(s.account)}</strong> · `:""}last checked ${ago(new Date(s.last).toISOString())}</span></div>`:`<div class="syncline"><span class="dot"></span><span>Waiting for Gmail to connect. If you've closed the script, make a new one.</span></div>`}
+      ${s.last&&s.account&&shopMail()&&s.account!==shopMail()?`<p style="color:var(--warn);font-size:.9rem;margin:0 0 12px">That isn't your business address, ${esc(shopMail())}. If customers write to that one, make a new script and run it from that account.</p>`:""}
       ${s.error?`<p style="color:var(--warn);font-size:.9rem;margin:0 0 12px">${esc(s.error)}</p>`:""}
-      ${setBad()?`<p class="hint" style="margin:0 0 12px">Open <a class="extlink" style="margin:0" href="https://script.google.com/home" target="_blank" rel="noopener">your Google scripts ↗</a>, choose the LW Orders one, and run <b>setUp</b> again. Google may ask you to allow it. If that doesn't work, make a new script.</p>`:`<p class="hint" style="margin:0 0 12px">New emails arrive within about 10 minutes. For a new enquiry, add the <b>Customer</b> label in Gmail. Once their address is on a quote or order, there's no need.</p>`}
+      ${setBad()?`<p class="hint" style="margin:0 0 12px">Open <a class="extlink" style="margin:0" href="https://script.google.com/home" target="_blank" rel="noopener">your Google scripts ↗</a>, choose the LW Orders one, and run <b>setUp</b> again. Google may ask you to allow it. If that doesn't work, make a new script.</p>`:`<p class="hint" style="margin:0 0 12px">New emails arrive within about 10 minutes. For a new enquiry, add the <b>Live Enquiries</b> label in Gmail. Once their address is on a quote or order, there's no need.</p>`}
       <div style="display:flex;gap:8px;flex-wrap:wrap">${fresh("Make a new script")}${off}</div>`}
-  setInterval(()=>{if(M.script&&!(M.status&&M.status.last)&&view.page==="settings"&&document.visibilityState==="visible")load(true)},5000);
+  setInterval(()=>{if(M.status&&M.status.on&&!M.status.last&&view.page==="settings"&&document.visibilityState==="visible")load(true)},5000);
 
   /* ---- taps ---- */
   const arm=k=>{if(M.arm===k){M.arm="";return true}M.arm=k;render();setTimeout(()=>{if(M.arm===k){M.arm="";if(view.page==="settings")safeRender()}},5000);return false};
