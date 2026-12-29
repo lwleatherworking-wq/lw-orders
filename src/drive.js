@@ -82,7 +82,7 @@ async function folder(db, tok) {
   return made;
 }
 
-// Send the newest backup (or a fresh one) to Drive, then tidy the folder down to the last 30
+// Send the newest backup (or a fresh one) to Drive, then tidy the folder down to the last 7
 export async function toDrive(env, fresh = false, now = Date.now()) {
   const db = await table(env);
   if (!hasKeys(env) || !await get(db, "refresh")) return null;
