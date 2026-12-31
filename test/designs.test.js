@@ -64,3 +64,12 @@ test("the laced bag's holes pair up round the curve, and nothing is lost when th
   }
   assert.deepEqual(A.build(base).uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Front", 230, 185, 40], ["Back and flap", 230, 360, 36], ["Side and base strip", 478.33, 60, 72], ["Ring tab", 28, 100, 8], ["Strap end", 25, 150, 4]]);
 });
+test("zip lengths, the trifold's closed width and stepped cards", () => {
+  const B = (id, o) => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }), says = (m, r) => m.checks.some(c => c[0] && r.test(c[1]));
+  for (const [id, zip, sewn] of [["ziparound", 360, 260], ["zlong", 450, 350], ["ziptravel", 480, 380]]) assert.ok(says(B(id), new RegExp(`zip about ${zip} mm long.*sewn for ${sewn} mm`)), id);
+  const t = B("trifold"), lin = t.pieces.find(q => q.name === "Lining"); assert.equal(t.closed[0], 83); assert.deepEqual(t.pieces.filter(q => q.name === "Front pocket").map(q => q.w), [64, 66, 66]); assert.equal(B("bifold").closed[0], 103);
+  for (const q of t.pieces.filter(q => /^(Front|T) pocket$/.test(q.name))) for (const [x, y] of q.places) for (const h of q.holes) assert.ok(lin.holes.some(k => Math.hypot(k.x + lin.places[0][0] - h.x - x, k.y + lin.places[0][1] - h.y - y) < .03), q.name);
+  for (const [id, name, base, n] of [["zipcard", "Card slot", "Front", 3], ["bcard", "Card pocket", "Back", 2]]) { const m = B(id), b = m.pieces.find(q => q.name === base), L = m.pieces.filter(q => q.name === name); assert.equal(L.length, n); assert.ok(says(m, /Each card sits 10 mm above/));
+    L.forEach((q, i) => { const y0 = b.h - (n - 1 - i) * 10 - q.h; for (const h of q.holes) assert.ok(b.holes.some(k => Math.hypot(k.x - h.x, k.y - h.y - y0) < .03), id + i); }); }
+  assert.ok(says(B("zipcard", { bh: 75 }), /All the cards sit at the same height. Make it 88 mm/));
+});

@@ -28,7 +28,7 @@ const PRESETS=[ // id, name, settings, most pockets on one panel
 ['lpurse','Long card purse',{ks:[4,4],upright:true,note:'£50',cin:1,minH:190},8,'purse'],
 ['matinee','Matinee purse',{kind:'mini',form:'truck',note:'£50',pk:3,tcoin:true,grom:0,ts:1.5,tl:1,tp:.8,r:8},0,'purse'],
 ['zlong','Zip-around purse',{ks:[4,4],upright:true,note:'£50',minH:170,zipr:true,drop:0,top:0,cin:1},8,'purse'],
-['zipcard','Zip card purse',{...BAG,bw:108,bh:75,bd:0,br:9,zip:true,cslots:3,ts:1.4,tp:1},0,'purse'],
+['zipcard','Zip card purse',{...BAG,bw:108,bh:90,bd:0,br:9,zip:true,cslots:3,ts:1.4,tp:1},0,'purse'],
 ['envelope','Envelope purse',{...BAG,bw:200,bh:110,bd:20,br:12,flap:true,strapW:12,flapC:65,ts:1.6},0,'purse'],
 ['zip','Zip purse',{...BAG,bw:200,bh:115,bd:0,br:12,zip:true,ts:1.6},0,'purse'],
 ['coinp','Flap coin purse',{...BAG,bw:105,bh:80,bd:20,br:15,flap:true,strapW:12,flapC:60,ts:1.6},0,'purse'],
@@ -125,7 +125,10 @@ function build(s){
  // the front of the cash pocket (lining and backing) stops short of the outer by whole stitches
  const dr=!holder&&s.back=='cash'?Math.round(s.drop/p)*p:0,frontTop=Math.max(o+(k-1)*step+d,hasId?idH:0);
  const H=up(Math.max(!holder?s.minH:0,s.clip?s.barL+2*o+8:0,!holder?frontTop+dr+(s.hid?2*o+1:2):0,o+(k-1)*step+ch+s.top+dr,nt?nt[1]+o+5:0,hasId?idH+s.top:0));
- const LH=R(H-dr),xs=E(o,P-o),ys=E(o,H-o),LX=[],SX=[];for(let j=0,a=0,b=0;j<n;j++){LX.push(R(a));SX.push(R(b));a+=P+(lg[j]||0);b+=P+(gaps[j]||0)}
+ const LH=R(H-dr),ys=E(o,H-o),LX=[],SX=[];
+ // on a trifold the first panel folds in under the last, so it is cut 2 mm narrower. Its holes close up slightly to match
+ const tuck=!holder&&n==3&&P-2-2*o-cw>=2?2:0,PW=Array.from({length:n},(_,j)=>j?P:P-tuck),XS=PW.map(w=>E(o,P-o).map(x=>R(o+(x-o)*(w-2*o)/(P-2*o))));
+ for(let j=0,a=0,b=0;j<n;j++){LX.push(R(a));SX.push(R(b));a+=PW[j]+(lg[j]||0);b+=PW[j]+(gaps[j]||0)}
  const LW=LX[n-1]+P,TW=holder?LW:SX[n-1]+P;
  const lh=[],sh=[],lm=[];let seam=0;
  // folded side piece: one long edge sews to the pocket front, the other to the leather behind, and the bottom goes in the bottom seam
@@ -133,7 +136,7 @@ function build(s){
   for(const y of vy)put(o,y,'v');for(const x of hx)if(x<=leg-1.5)put(x,h-o,'h');
   add(name,w,h,box(w,h,0,0,round?r:0,round?r:0),hs,{places:[],side:1,marks:[[leg,0,leg,h]],vert:1});seam+=vy.length*p};
  for(let j=0;j<n;j++){
-  const L=holder||j==0,Rr=holder||j==n-1,hb=s.hid&&!holder&&(L||Rr),bk=[],onto=q=>hb?bk.push({...q,x:R(q.x-LX[j])}):lh.push(q),cn=[L,Rr,Rr,L],topP=j==s.id?idH:j==s.cin?-1:ks[j]?o+(ks[j]-1)*step+d:-1,put=(x,y,dir,thru)=>{const f=fix(x,y,P,H,cn);const h=[f[0],f[1]];if(holder)lh.push({j,...H_(...h,dir)});else{const u=H-y;if(u<=LH-o+.01){if(hb)bk.push(H_(h[0],h[1],dir));if(thru||!hb)lh.push(H_(LX[j]+h[0],h[1],dir))}if(thru&&u<=LH-o+(dr?p:0)+.01)sh.push(H_(SX[j]+h[0],h[1],dir))}seam+=p};
+  const P=PW[j],xs=XS[j],L=holder||j==0,Rr=holder||j==n-1,hb=s.hid&&!holder&&(L||Rr),bk=[],onto=q=>hb?bk.push({...q,x:R(q.x-LX[j])}):lh.push(q),cn=[L,Rr,Rr,L],topP=j==s.id?idH:j==s.cin?-1:ks[j]?o+(ks[j]-1)*step+d:-1,put=(x,y,dir,thru)=>{const f=fix(x,y,P,H,cn);const h=[f[0],f[1]];if(holder)lh.push({j,...H_(...h,dir)});else{const u=H-y;if(u<=LH-o+.01){if(hb)bk.push(H_(h[0],h[1],dir));if(thru||!hb)lh.push(H_(LX[j]+h[0],h[1],dir))}if(thru&&u<=LH-o+(dr?p:0)+.01)sh.push(H_(SX[j]+h[0],h[1],dir))}seam+=p};
   for(const x of xs)put(x,H-o,'h',1);
   for(const y of ys.slice(1)){ // y measured up from the base
    const inPocket=y<=topP-1.5;
@@ -184,6 +187,7 @@ function build(s){
   say(true,`Sew the ${hasC?'pockets and coin pocket':'pockets'} to the backing pieces first. Then sew each backing piece to the lining along the top, bottom and outside edge, leaving the side by the fold open`)}
  if(s.pport){const ok=s.hid&&P-o>=91&&LH-2*o>=128;say(ok,ok?`A passport slides into the hidden pocket from the centre: ${R(P-o)} mm deep and ${R(LH-2*o)} mm tall`:'Turn hidden pockets on. That is where the passport goes')}
  if(nt){say(true,`${s.note} notes fit: ${R(LW-2*o)} × ${R(H-o)} mm inside the cash pocket`);if(P>cardP)say(true,`Panels widened ${R(P-cardP)} mm so notes fit without folding`)}
+ if(tuck)say(true,`The left panel folds in first, so it and its pockets are ${R(P-tuck)} mm wide, ${tuck} mm narrower than the others`);
  if(step!=s.step)say(true,`Pocket step rounded to ${step} mm so holes line up`);};
  if(!holder){
   let coin=null;
@@ -205,13 +209,13 @@ function build(s){
    const rg=ring(OW),rb=rg.map(h=>({...h,x:h.x>OW/2?R(h.x-(OW-IW)):h.x})),mk=(w,g)=>[[(w-g)/2,0,(w-g)/2,ZH],[(w+g)/2,0,(w+g)/2,ZH]];
    add('Inside back',IW,ZH,box(IW,ZH,zr,zr,zr,zr),[...rb,...sh.map(h=>({...h,x:R(h.x+mg),y:R(h.y+mg)}))],{places:[[-(TW-LW)/2-mg,-mg]],z:.5,lx:mg+P/2,ly:mg+16,marks:mk(IW,gaps[0])});
    add('Outer',OW,ZH,box(OW,ZH,zr,zr,zr,zr),rg,{places:[[-(TW-LW)/2-mg-(OW-IW)/2,-mg]],z:0,lx:mg+P/2,ly:mg+16,marks:mk(OW,gaps[0]+shrink)});
-   seam+=rg.length*p;const zl=Math.ceil((rg.length*p)/10)*10;
-   say(true,`The front of the cash pocket sits ${R(mg+dr)} mm below the edge, clear of the zip`);say(true,`Zip runs round three sides, ${zl} mm along the stitches. Leave it unsewn either side of the fold`);say(true,'Sew the pockets and cash front to the inside back first. Then sandwich the zip tape between the inside back and the outer and sew all the way round');
+   seam+=rg.length*p;const zl=(rg.length/2-1)*p,zb=Math.ceil((zl+100)/10)*10; // one zip closes both halves, so its length is the stitching on one half, plus tails
+   say(true,`The front of the cash pocket sits ${R(mg+dr)} mm below the edge, clear of the zip`);say(true,`Use a zip about ${zb} mm long and trim it. Each side of it is sewn for ${zl} mm round one half. Leave it unsewn either side of the fold`);say(true,'Sew the pockets and cash front to the inside back first. Then sandwich the zip tape between the inside back and the outer and sew all the way round');
    late();return finish(pieces,cards,checks,s,{P,H:ZH,TW:OW,LW:OW,oy:mg,closed:[OW/2,ZH,Math.max(n*stack+n*(s.ts+s.tl),12)],seam,off0:(TW-LW)/2+mg+(OW-IW)/2,zipLine:[OW,ZH,zr,gaps[0]+shrink+16]})}
   add('Outer',TW,H,box(TW,H,r,r,r,r),sh,{places:[[-(TW-LW)/2,0]],z:0,lx:P/2,marks:SX.slice(1).flatMap((x,i)=>[[x-gaps[i],0,x-gaps[i],H],[x,0,x,H]])});
  }
   late();
- return finish(pieces,cards,checks,s,{P,H,TW,LW,closed:[holder?P:P+gaps[0]/2,H,ks.reduce((a,q,j)=>(j==s.id?s.tp+1.3:j==s.cin?2*s.tp+3:0)+(s.hid&&!holder&&(j==0||j==n-1)?s.tp+.8:0)+a+s.tl+lay(q)+(holder?0:s.ts),0)],seam,off0:holder?0:(TW-LW)/2});
+ return finish(pieces,cards,checks,s,{P,H,TW,LW,closed:[holder?P:P+sum(gaps)/2,H,ks.reduce((a,q,j)=>(j==s.id?s.tp+1.3:j==s.cin?2*s.tp+3:0)+(s.hid&&!holder&&(j==0||j==n-1)?s.tp+.8:0)+a+s.tl+lay(q)+(holder?0:s.ts),0)],seam,off0:holder?0:(TW-LW)/2});
 }
 // Passport cover with a tall front pocket: slanted top, slanted card slit, sewn on the outer edge and bottom only. A narrow back pocket is sewn on three sides.
 // Stitches are spaced along the seam and follow the round corners. The outer is drawn grain side up, so the front cover is on the right.
@@ -355,11 +359,15 @@ function buildBag(s){
   say(true,`${N+1} holes on the front, back and each edge of the strip, so they pair up one to one`);
   if(r<12)say(false,'Corners are too tight to turn the side strip around. Use a bottom corner radius of 12 mm or more')}
  if(s.flap)say(F<=H-5,`Flap comes ${R(F)} mm down the front`);
- for(let i=0;i<(s.zip?s.cslots:0);i++){const h=R(o+54-12-i*10);if(h<22||h>H-12)continue;const y0=H-h;add('Card slot',W,h,box(W,h,0,0,r,r),U.filter(q=>q.y-y0>=2).map(q=>({...q,y:R(q.y-y0)})),{slot:i})}
- const sl=pieces.filter(q=>q.slot>=0);if(s.zip&&s.cslots)say(sl.length==s.cslots&&W-2*o>=88&&H>=o+54+12,sl.length==s.cslots&&W-2*o>=88&&H>=o+54+12?`${sl.length} card slot${sl.length>1?'s':''} on the front, sewn into the same seam as the bag`:'Too small for the card slots. It needs to be at least 97 mm wide and 72 mm tall');
+ // card slots: when there is room, each one behind has its own bottom stitch row 10 mm higher, so every card shows
+ const ck=s.zip?s.cslots:0,need=R(o+54+(ck-1)*10+10),rise=ck>1&&H>=need&&r<=10&&W-2*o>=88,tops=[];
+ for(let i=0;i<ck;i++){const lift=rise?(ck-1-i)*10:0,top=R(rise?o+lift+42:o+42-i*10),h=R(top-lift);if(h<22||top>H-12)continue;const y0=H-top,q=U.filter(q=>q.y-y0>=2&&q.y<=H-lift-2).map(q=>({...q,y:R(q.y-y0)}));
+  if(lift){const n=Math.floor((W/2-o-p)/p);for(let k=-n;k<=n;k++){const x=W/2+k*p;front.push({...H_(x,H-lift-o,'h'),under:1});q.push(H_(x,h-o,'h'))}seam+=2*n*p}
+  tops.push([top,R(o+lift+54)]);add('Card slot',W,h,box(W,h,0,0,lift?0:r,lift?0:r),q,{slot:i})}
+ const sl=pieces.filter(q=>q.slot>=0);if(s.zip&&s.cslots)say(sl.length==s.cslots&&W-2*o>=88&&H>=o+54+12,sl.length==s.cslots&&W-2*o>=88&&H>=o+54+12?`${sl.length} card slot${sl.length>1?'s':''} on the front, sewn into the same seam as the bag`:'Too small for the card slots. It needs to be at least 97 mm wide and 72 mm tall');if(ck>1&&sl.length==ck)say(true,rise?'Each card sits 10 mm above the one in front. Sew the bottom rows of the back slots to the front piece first, starting with the highest':r>10?'All the cards sit at the same height. Use a corner radius of 10 mm or less to step them':`All the cards sit at the same height. Make it ${Math.ceil(need)} mm tall or more to step them`);
  if(!pieces.length)say(false,'Nothing to cut');
- return finish(pieces,[],checks,s,{P:W,H,TW:W,LW:W,off0:0,closed:[W,H,D],seam,strips,bag:{W,H,D,F,r,rf,popY,out,ins,front,hBox,zip:s.zip,slots:sl.map(q=>q.h),th:strips.some(q=>q[0]=='Top handle')}})}
-function viewBag(m,s,dims=1){const b=m.bag,{W,H,D}=b,st=b.front.filter(h=>h.d!='pop'),g=D*.28,gy=D*.2,cr=s.strap=='cross'&&D>=s.strapW+4,hd=s.strap=='handles'&&!s.flap,up=cr?Math.min(H*.8,W*.75):hd?H*.42:0,a=dims?Math.max(W,H)*.075:2,fs=Math.max(5,(W+up*.4)/34);
+ return finish(pieces,[],checks,s,{P:W,H,TW:W,LW:W,off0:0,closed:[W,H,D],seam,strips,bag:{W,H,D,F,r,rf,popY,out,ins,front,hBox,zip:s.zip,slots:tops,th:strips.some(q=>q[0]=='Top handle')}})}
+function viewBag(m,s,dims=1){const b=m.bag,{W,H,D}=b,st=b.front.filter(h=>h.d!='pop'&&!h.under),g=D*.28,gy=D*.2,cr=s.strap=='cross'&&D>=s.strapW+4,hd=s.strap=='handles'&&!s.flap,up=cr?Math.min(H*.8,W*.75):hd?H*.42:0,a=dims?Math.max(W,H)*.075:2,fs=Math.max(5,(W+up*.4)/34);
  const body=dOf(outline(box(W,H,0,0,b.r,b.r))),strap=(w,d,c)=>`<path d="${d}" fill="none" stroke="#3b1c0b" stroke-width="${w+1.2}"/><path d="${d}" fill="none" stroke="${c}" stroke-width="${w}"/>`,hp=(dx,dy)=>`M${W*.3+dx} ${4+dy}C${W*.3+dx} ${-up*1.25+dy} ${W*.7+dx} ${-up*1.25+dy} ${W*.7+dx} ${4+dy}`;
  const lines=st.map(h=>{const l=h.d=='h'?`M${h.x-1.5} ${h.y}h3`:`M${h.x} ${h.y-1.5}v3`;return l}).join(''),tx=`font-size="${fs}" fill="#fff" font-family="DM Sans,sans-serif" font-weight="500"`;
  let x='';const thY=-gy/2,thd=b.th?`M${W*.3+g/2} ${thY}C${W*.3+g/2} ${thY-W*.27} ${W*.7+g/2} ${thY-W*.27} ${W*.7+g/2} ${thY}`:'';if(cr)x+=strap(Math.min(s.strapW,W*.09),`M${3} ${8}C${W*.05} ${-up*1.3} ${W*.95+g} ${-up*1.3} ${W+g-3} ${8}`,'#8a4d27');if(hd)x+=strap(s.strapW,hp(g,-gy),'#7d4322');
@@ -368,7 +376,7 @@ function viewBag(m,s,dims=1){const b=m.bag,{W,H,D}=b,st=b.front.filter(h=>h.d!='
  if(b.ins&&dims)x+=`<rect x="${b.ins.x}" y="${b.ins.y}" width="${b.ins.w}" height="${b.ins.h}" rx="3" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width=".8" stroke-dasharray="3 3"/><text x="${W/2}" y="${b.ins.y+b.ins.h-fs}" text-anchor="middle" ${tx} fill-opacity=".85">Inside pocket</text>`;
  if(hd)for(const c of[W*.3,W*.7])x+=`<path d="M${c-s.strapW/2} 0V56q0 4 4 4H${c+s.strapW/2-4}q4 0 4 -4V0Z" fill="#a9652f" stroke="#3b1c0b" stroke-width=".7"/>`;if(hd)x+=strap(s.strapW,hp(0,0).replaceAll(' 4C',' 2C').replace(/ 4$/,' 2'),'#a9652f');
  x+=`<path d="${lines}" stroke="#f7d774" stroke-width="1" stroke-linecap="round"/>`;
- b.slots.forEach((h,i)=>{x+=`<rect x="${R((W-85.6)/2)}" y="${R(H-s.off-54)}" width="85.6" height="54" rx="3.2" fill="none"/>`});if(b.slots.length){x+=b.slots.map((h,i)=>`<path d="M${R((W-85.6)/2)} ${R(H-h)}V${R(H-h-9)}q0 -3 3 -3H${R((W+85.6)/2-3)}q3 0 3 3V${R(H-h)}Z" fill="${['#e9c33c','#d5562f','#24456b'][i%3]}"/><path d="${dOf(outline(box(W,h,0,0,b.r,b.r)).map(q=>q[0]=='A'?['A',q[1],q[2],q[3],q[4]+H-h]:[q[0],q[1],q[2]+H-h]))}" fill="${i%2?'#c08040':'#a9652f'}" stroke="#3b1c0b" stroke-width=".6"/>`).join('')+`<path d="${lines}" stroke="#f7d774" stroke-width="1" stroke-linecap="round"/>`}
+ if(b.slots.length){x+=b.slots.map(([h,ct],i)=>`<path d="M${R((W-85.6)/2)} ${R(H-h)}V${R(H-ct+3)}q0 -3 3 -3H${R((W+85.6)/2-3)}q3 0 3 3V${R(H-h)}Z" fill="${['#e9c33c','#d5562f','#24456b'][i%3]}"/><path d="${dOf(outline(box(W,h,0,0,b.r,b.r)).map(q=>q[0]=='A'?['A',q[1],q[2],q[3],q[4]+H-h]:[q[0],q[1],q[2]+H-h]))}" fill="${i%2?'#c08040':'#a9652f'}" stroke="#3b1c0b" stroke-width=".6"/>`).join('')+`<path d="${lines}" stroke="#f7d774" stroke-width="1" stroke-linecap="round"/>`}
  if(b.zip)x+=`<path d="M${s.off} 1.6H${W-s.off}" stroke="#d9d4c5" stroke-width="3" stroke-dasharray="1.6 1.2"/><rect x="${W-s.off-16}" y="0" width="9" height="5" rx="1.5" fill="#d9d4c5" stroke="#6b665a" stroke-width=".5"/>`;
  if(b.F){const f=dOf(outline(box(W,b.F,0,0,b.rf,b.rf)));x+=(D?`<path d="M0 0L${g} ${-gy}H${W+g}L${W} 0Z" fill="#c58648" stroke="#3b1c0b" stroke-width=".7"/>`:'')+`<path d="${f}" fill="#a9652f" stroke="#3b1c0b" stroke-width=".8"/>`;if(s.close)x+=`<circle cx="${W/2}" cy="${b.popY}" r="5" fill="#d9d4c5" stroke="#6b665a" stroke-width=".6"/>`}
  if(thd)x+=strap(20,thd,'#a9652f');
@@ -664,20 +672,23 @@ function buildTool(s){
   x+=leather([{x:0,y:0,r:2},{x:FW-S1+o,y:0},{x:FW-S1+o,y:H2,r},{x:S2-S1,y:H2,r:3},{x:S2-S1,y:H2-cutH,r:6},{x:0,y:H2-cutH,r:3}],'#b9773f',S1-o,t2);x+=st([...E.filter(e=>e[0]<=uS2+.01||1).filter(e=>!(e[0]>uS2-.01&&e[1]>H-cutH)).map(e=>H_(X(e[0]),e[1],e[2])),...s1.map(y=>H_(S1,y,'v')),...ys.map(y=>H_(S2,y,'v'))]);
   return miniFrame(FW,H+16,0,Math.min(0,yt-16),`${R(FW)} mm wide`,`${R(H)} mm`,x,dims,'Finished four-pouch holster')}})}
 function buildBadge(s){
- const{o,p,pieces,checks,strips,H_,say,up,add,cup,st,leather}=kit(s),cw=s.port?s.cardH:s.cardW,ch=s.port?s.cardW:s.cardH,r=5,W=up(cw+s.ease+2*o),H=up(o+ch+4+o),cu=cup(W,H,r),hp=s.grom||5,tw=Math.max(22,hp+14),tab=R(hp+14),step=Math.max(p,Math.round(s.step/p)*p);
+ const{o,p,pieces,checks,strips,H_,say,up,add,cup,st,leather}=kit(s),cw=s.port?s.cardH:s.cardW,ch=s.port?s.cardW:s.cardH,r=5,W=up(cw+s.ease+2*o),step=Math.max(p,Math.round(s.step/p)*p),H=up(Math.max(o+ch+4+o,o+(s.pk-1)*step+ch+2)),cu=cup(W,H,r),hp=s.grom||5,tw=Math.max(22,hp+14),tab=R(hp+14);
  const cy=H-o-ch,x0=Math.max(s.idB,(W-cw)/2+4),x1=W-x0,yA=Math.max(s.idB,cy+4),yB=Math.min(H-s.idB,H-o-4),ww=R(x1-x0),wh=R(yB-yA),win=outline(box(ww,wh,3,3,3,3)).map(q=>q[0]=='A'?['A',q[1],q[2],q[3]+x0,q[4]+yA+tab]:[q[0],q[1]+x0,q[2]+yA+tab]);
  const fv=[{x:0,y:tab,r:2},{x:(W-tw)/2,y:tab,r:5},{x:(W-tw)/2,y:0,r:7},{x:(W+tw)/2,y:0,r:7},{x:(W+tw)/2,y:tab,r:5},{x:W,y:tab,r:2},{x:W,y:H+tab,r},{x:0,y:H+tab,r}];
  add('Front frame',W,H+tab,fv,[...cu.map(h=>H_(h.x,h.y+tab,h.d)),H_(W/2,hp/2+5,'grom')],{ly:tab+4.4,cuts:[win]});
  const ci=o>=3?1:0;if(s.clearw)add('Clear window',W-2*ci,H-ci,box(W-2*ci,H-ci,0,0,r,r),cu.map(h=>H_(h.x-ci,h.y,h.d)),{clear:1,ly:12});
- add('Back',W,H,withNotch(box(W,H,2,2,r,r),W,s.notch,R(cy+7)),cu,{ly:H*.4});let seam=cu.length*p,ps=[];
- for(let i=0;i<s.pk;i++){const h=R(o+ch-s.expose-i*step);if(h<20)continue;const q=cup(W,h,r).filter(z=>cu.some(k=>Math.abs(k.x-z.x)<.03&&Math.abs(k.y-(z.y+H-h))<.03));const base=cu.filter(k=>k.y-(H-h)>=1.8).map(k=>H_(k.x,k.y-(H-h),k.d));add('Card pocket',W,h,box(W,h,0,0,r,r),base,{ly:9});ps.push(h)}
+ const bk=[...cu];add('Back',W,H,withNotch(box(W,H,2,2,r,r),W,s.notch,R(cy+7)),bk,{ly:H*.4});let seam=cu.length*p,ps=[];
+ // each pocket behind has its own bottom stitch row one step higher, so every card shows
+ for(let i=0;i<s.pk;i++){const lift=(s.pk-1-i)*step,h=R(o+ch-s.expose),y0=H-lift-h;if(h<20)continue;const q=cu.filter(k=>k.y-y0>=1.8&&k.y<=H-lift-1.8).map(k=>H_(k.x,k.y-y0,k.d));
+  if(lift)for(let x=o+p;x<W-o-p/2;x+=p){bk.push(H_(x,H-lift-o,'h'));q.push(H_(x,h-o,'h'));seam+=p}
+  add('Card pocket',W,h,box(W,h,0,0,lift?0:r,lift?0:r),q,{ly:9});ps.push(R(h+lift))}
  strips.push(['Lanyard',s.strapL,s.strapW,1]);
  say(ww>=30&&wh>=25,`Window opening is ${ww} × ${wh} mm, so the frame overlaps the card by about 4 mm all round`);say(true,`Card drops in at the top. ${s.notch?'The thumb notch in the back lets you push it up again':'Turn the thumb notch on if you want to push it out easily'}`);
- if(ps.length)say(ps.length==s.pk,`${ps.length} card pocket${ps.length>1?'s':''} on the back, sewn into the same seam`);say(true,'Sew round both sides and the bottom in one go, through every layer. Leave the top open');say(true,`The ${hp} mm hole in the tab is for a lanyard clip. Use the lanyard strip, or a cord like the one on your own holder`);
+ if(ps.length)say(ps.length==s.pk,`${ps.length} card pocket${ps.length>1?'s':''} on the back, sewn into the same seam`);if(ps.length>1)say(true,`Each card sits ${step} mm above the one in front. Sew the bottom row${ps.length>2?'s':''} of the back pocket${ps.length>2?'s':''} to the back piece first, starting with the highest`);say(true,'Sew round both sides and the bottom in one go, through every layer. Leave the top open');say(true,`The ${hp} mm hole in the tab is for a lanyard clip. Use the lanyard strip, or a cord like the one on your own holder`);
  if(s.clearw)say(true,'Cut the clear sheet by hand round its template. Never laser PVC: the fumes are toxic and damage the machine');
  return finish(pieces,[],checks,s,{P:W,H,TW:W,LW:W,off0:0,closed:[W,H+tab],seam,strips,draw:dims=>{const lw=Math.min(8,s.strapW);let x=`<path d="M${W/2} ${-tab+hp/2+5}C${W*.3} ${-tab-14} ${W*.12} ${-tab-20} ${W*.1} ${-tab-34}M${W/2} ${-tab+hp/2+5}C${W*.7} ${-tab-14} ${W*.88} ${-tab-20} ${W*.9} ${-tab-34}" fill="none" stroke="#5a3016" stroke-width="${lw*.6}"/>`;
   x+=leather(box(W,H,r,r,r,r),'#7d4322')+`<g transform="translate(${R((W-cw)/2)} ${R(cy)})"><rect width="${cw}" height="${ch}" rx="3.2" fill="#f3e9ee"/>${s.port?`<circle cx="${cw/2}" cy="${ch*.36}" r="9" fill="#8c97a5"/><path d="M${cw/2-15} ${ch*.64}a15 14 0 0 1 30 0z" fill="#8c97a5"/><path d="M${cw*.24} ${ch*.75}H${cw*.76}M${cw*.32} ${ch*.84}H${cw*.68}" stroke="#8c97a5" stroke-width="2.4"/>`:`<circle cx="${cw*.28}" cy="${ch*.4}" r="7" fill="#8c97a5"/><path d="M${cw*.28-11} ${ch*.74}a11 11 0 0 1 22 0z" fill="#8c97a5"/><path d="M${cw*.5} ${ch*.36}H${cw*.86}M${cw*.5} ${ch*.52}H${cw*.86}M${cw*.5} ${ch*.68}H${cw*.74}" stroke="#8c97a5" stroke-width="2.4"/>`}</g>`;
-  x+=`<g transform="translate(0 ${-tab})"><path d="${dOf(outline(fv))}${dOf(win)}M${W/2-hp/2} ${hp/2+5}a${hp/2} ${hp/2} 0 0 0 ${hp} 0a${hp/2} ${hp/2} 0 0 0 ${-hp} 0Z" fill-rule="evenodd" fill="#b9773f" stroke="#3b1c0b" stroke-width=".8"/></g>`+st(cu)+`<path d="M${W/2-5} ${-tab+hp/2+5}q5 -9 10 0" fill="none" stroke="#d9d4c5" stroke-width="2.4"/>`;if(ps.length){x+=`<g transform="translate(${R(W+14)} 0)">${leather(box(W,H,2,2,r,r),'#7d4322')}${ps.map((h,i)=>`<rect x="${R((W-cw)/2)}" y="${R(H-h-9)}" width="${cw}" height="30" rx="3.2" fill="${['#e9c33c','#d5562f','#24456b'][i]}"/>${leather(box(W,h,0,0,r,r),i%2?'#c08040':'#a9652f',0,H-h)}`).join('')}${st(cu)}</g>`}
+  x+=`<g transform="translate(0 ${-tab})"><path d="${dOf(outline(fv))}${dOf(win)}M${W/2-hp/2} ${hp/2+5}a${hp/2} ${hp/2} 0 0 0 ${hp} 0a${hp/2} ${hp/2} 0 0 0 ${-hp} 0Z" fill-rule="evenodd" fill="#b9773f" stroke="#3b1c0b" stroke-width=".8"/></g>`+st(cu)+`<path d="M${W/2-5} ${-tab+hp/2+5}q5 -9 10 0" fill="none" stroke="#d9d4c5" stroke-width="2.4"/>`;if(ps.length){x+=`<g transform="translate(${R(W+14)} 0)">${leather(box(W,H,2,2,r,r),'#7d4322')}${ps.map((h,i)=>`<rect x="${R((W-cw)/2)}" y="${R(H-h-s.expose)}" width="${cw}" height="30" rx="3.2" fill="${['#e9c33c','#d5562f','#24456b'][i]}"/>${leather(box(W,h,0,0,r,r),i%2?'#c08040':'#a9652f',0,H-h)}`).join('')}${st(cu)}</g>`}
   return miniFrame(ps.length?2*W+14:W,H+tab+30,0,-tab-30,ps.length?`Front and back, ${R(W)} mm wide`:`${R(W)} mm wide`,`${R(H)} mm`,x,dims,'Finished ID holder')}})}
 function nest(list,s){const m=4,g=3,W=s.bedW-2*m,H=s.bedH-2*m,out=[],bad=[];
  const it=list.map(q=>{let rot=q.h>q.w&&q.h<=W;if((rot?q.h:q.w)>W||(rot?q.w:q.h)>H)rot=!rot;const w=rot?q.h:q.w,h=rot?q.w:q.h;if(w>W||h>H)bad.push(q.label);return{q,rot,w,h}}).filter(t=>t.w<=W&&t.h<=H).sort((a,b)=>b.h-a.h||b.w-a.w);
