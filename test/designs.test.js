@@ -25,7 +25,7 @@ test("only real templates are kept, and only when signed in", async () => { cons
 test("backups hold the templates too", async () => { const { go } = await start(); await go("/api/docs/o_a", "PUT", { body: { id: "a" } }); await go("/api/designs/tabc1234", "PUT", { name: "Belt pouch", s: { preset: "tknife" } });
   const id = (await go("/api/backups", "POST")).j.id, b = (await go("/api/backups/" + id)).j; assert.deepEqual(b.orders, [{ id: "a" }]); assert.equal(b.designs[0].name, "Belt pouch"); assert.deepEqual(b.designs[0].s, { preset: "tknife" }); });
 test("every design draws cleanly, with its holes on the leather and its sheets on the bed", () => {
-  assert.equal(A.PRESETS.length, 50);
+  assert.equal(A.PRESETS.length, 51);
   for (const [id, , o] of A.PRESETS) { const s = { ...A.BASE, ...o }, m = A.build(s); assert.deepEqual(m.checks.filter(c => !c[0]), [], id); assert.ok(m.sheets.length && !m.sheets.bad.length, id);
     for (const q of m.uniq) { const p = A.flatPts(q.c); for (const h of q.holes) assert.ok(A.inside(p, h.x, h.y), `${id} ${q.label}`); }
     const svg = m.sheets.map(x => A.sheetSVG(x, s, false)).join(""); assert.match(svg, /width="300mm" height="400mm"/); assert.doesNotMatch(svg + A.view(m, s, "in"), /NaN|undefined/); } });
@@ -39,4 +39,17 @@ test("the slanted passport cover's pockets line up with the outer, whatever the 
     for (const q of [front, back]) { const p = A.flatPts(q.c); for (const h of q.holes) { assert.ok(A.inside(p, h.x, h.y), at); assert.ok(p.every((a, i) => { const b = p[(i + 1) % p.length], l = Math.hypot(b[0] - a[0], b[1] - a[1]); return Math.abs((b[0] - a[0]) * (a[1] - h.y) - (a[0] - h.x) * (b[1] - a[1])) / l > .8 || Math.min(Math.hypot(a[0] - h.x, a[1] - h.y), Math.hypot(b[0] - h.x, b[1] - h.y)) > l; }), at); } }
   }
   const m = A.build(base); assert.deepEqual(m.pieces.map(q => [q.w, q.h, q.holes.length]), [[196, 135, 94], [78, 121.5, 47], [36, 135, 47]]);
+});
+test("the stepped bifold's layers line up, whatever the stitching", () => {
+  const base = { ...A.BASE, ...A.PRESETS.find(p => p[0] === "stepped")[2] }, near = (a, L, t = .03) => L.some(b => Math.hypot(a[0] - b[0], a[1] - b[1]) < t);
+  for (const pitch of [3, 3.38, 3.85, 4, 5, 6]) for (const off of [2.5, 3, 4, 5]) for (const k of [1, 2, 3, 4]) for (const hid of [true, false]) {
+    const m = A.build({ ...base, pitch, off, ks: [k, k], hid }), at = `${pitch}/${off}/${k}/${hid}`, by = n => m.pieces.filter(q => q.name === n), on = q => q.holes.map(h => [h.x + q.places[0][0], h.y + q.places[0][1]]);
+    const [out] = by("Outer"), [lin] = by("Lining"), back = by("Backing piece"), pk = [...by("Front pocket"), ...by("T pocket")], L = on(lin), B = back.flatMap(on), K = pk.flatMap(on), d = m.TW - m.LW;
+    assert.deepEqual(m.uniq.map(q => [q.name, q.qty, q.flip]), [["Outer", 1, 0], ["Lining", 1, 0], ["Backing piece", 2, 1], ...(k > 1 ? [["T pocket", 2 * (k - 1), k - 1]] : []), ["Front pocket", 2, 1]].sort((a, b) => m.uniq.findIndex(q => q.name === a[0]) - m.uniq.findIndex(q => q.name === b[0])), at);
+    for (const a of K) assert.ok(near(a, B), at); for (const a of L) assert.ok(near(a, B), at); const wx = back[0].w - off; // above the pockets, the row by the fold is only in the backing piece
+    for (const a of B) assert.ok(near(a, L) || near(a, K) || Math.abs(a[0] - wx) < .02 || Math.abs(m.LW - a[0] - wx) < .02, at); assert.deepEqual(m.checks.filter(c => !c[0]), [], at);
+    for (const h of out.holes) assert.ok(near([h.x > m.TW / 2 ? h.x - d : h.x, h.y], L), at);
+    for (const q of m.pieces) { const p = A.flatPts(q.c); for (const h of q.holes) { assert.ok(A.inside(p, h.x, h.y), at + q.name); assert.ok(p.every((a, i) => { const b = p[(i + 1) % p.length], vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((h.x - a[0]) * vx + (h.y - a[1]) * vy) / (vx * vx + vy * vy))); return Math.hypot(h.x - a[0] - t * vx, h.y - a[1] - t * vy) > 1.45; }), at + q.name); } }
+  }
+  const m = A.build(base); assert.deepEqual(m.uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Outer", 226.28, 93.28, 94], ["Lining", 223.28, 93.28, 140], ["Backing piece", 101.64, 93.28, 110], ["T pocket", 101.64, 49.64, 19], ["Front pocket", 101.64, 49.64, 43]]);
 });

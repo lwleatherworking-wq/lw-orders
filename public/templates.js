@@ -15,6 +15,7 @@ const PRESETS=[ // id, name, settings, most pockets on one panel
 ['holder','Card holder',{kind:'holder',ks:[2,2],note:'none',notch:true},4,'wallet'],
 ['long','Long wallet',{ks:[4,4],upright:true,note:'£50',minH:180},8,'wallet'],
 ['slim','Slim bifold',{ks:[2,2],ts:1.2,tl:.8,tp:.8},5,'wallet'],
+['stepped','Stepped bifold',{kind:'step',hid:true,pitch:4,off:3,hole:1.2,step:12,ease:10,ts:1.2,tl:1,tp:1},4,'wallet'],
 ['clip','Money clip bifold',{ks:[2,2],back:'lined',note:'none',clip:true},4,'wallet'],
 ['snapcard','Snap card wallet',{kind:'mini',form:'flap',note:'none',pk:1,pkb:true,step:12},0,'wallet'],
 ['ziparound','Zip-around wallet',{zipr:true,cin:1,drop:0,top:0},5,'wallet'],
@@ -82,6 +83,7 @@ function build(s){
  if(s.kind=='tool')return buildTool(s);
  if(s.kind=='badge')return buildBadge(s);
  if(s.form=='slant')return buildSlant(s);
+ if(s.kind=='step')return buildStep(s);
  const o=s.off,p=s.pitch,up=v=>Math.ceil((v-2*o)/p-1e-6)*p+2*o,W=[],P0=[],E=(a,b)=>{const r=[];for(let i=a;i<=b+1e-6;i+=p)r.push(R(i));return r};
  const pieces=[],cards=[],checks=[],r=s.r,q=r>o?r-(r-o)/Math.SQRT2:o;
  const add=(name,w,h,v,holes,extra)=>pieces.push({name,w:R(w),h:R(h),c:outline(v),holes,marks:[],ly:9,...extra});
@@ -241,6 +243,48 @@ function buildSlant(s){
  // the picture shows the inside, so the outer is turned over for it
  m.draw=dims=>view({...m,draw:null,pieces:m.pieces.map(k=>k.name!='Outer'?k:{...k,holes:k.holes.map(h=>({...h,x:R(TW-h.x)}))})},s,'in',dims);
  return m}
+// Bifold with a step in the top edges: the pockets, their backing and the front of the cash pocket are all tall at the outside and lower by the fold.
+// Everything is spaced along the seam: the round corners are sized to take whole stitches, and every pocket sits whole stitches below the one behind.
+function buildStep(s){
+ const{o,p,pieces,checks,H_,say}=kit(s),cards=[],k=Math.max(...s.ks),cw=s.cardW,ch=s.cardH,st=Math.max(p,Math.round(s.step/p)*p),h=Math.min(o,p-1); // h: from a pocket's top edge down to its first stitch
+ const nc=Math.max(1,Math.round(12/p)),q=2*nc*p/Math.PI,r=q+o,n=Math.ceil((cw+s.ease-q)/p-1e-6),W=o+n*p+r; // r: corner radius that takes nc stitches
+ // height: room for the back card under the low part of the top edge, which drops about 12 mm
+ const dropOf=H=>H-2*o-Math.round((H-2*o-12)/p)*p;let ny=1;while(2*r+ny*p-o-(k-1)*st-ch-dropOf(2*r+ny*p)<.9||2*r+ny*p-o<NOTES['£20'][1]+2)ny++;
+ const H=2*r+ny*p,D=dropOf(H),dx=nc*p,na=Math.floor((n*p-dx)/2/p+1e-6),xa=r+na*p,xb=xa+dx,ns=Math.max(1,Math.round(Math.hypot(dx,D)/p));
+ // the step on a cut edge that is `fall` lower by the fold, with 3 mm rounding on both bends
+ const step=(y,fall)=>{const a=Math.atan2(fall,dx),t=3*Math.tan(a/2),e=o*Math.tan(Math.atan2(D,dx)/2),A=xa+e,B=xb+e,c=t*Math.cos(a),f=t*Math.sin(a);return[{x:A-t,y},{x:A+c,y:y+f,arc:3,sw:1},{x:B-c,y:y+fall-f},{x:B+t,y:y+fall,arc:3}]};
+ const run=(m,f)=>Array.from({length:m},(_,i)=>f(i)),turn=(cy,up)=>run(nc-1,i=>{const a=(i+1)*Math.PI/2/nc;return up?[r-q*Math.cos(a),cy-q*Math.sin(a),a>.8?'h':'v']:[r-q*Math.sin(a),cy+q*Math.cos(a),a<.8?'h':'v']});
+ // stitches for the left side, outer edge at x 0; the right side is its mirror
+ const base=run(n+1,i=>[W-o-i*p,H-o,'h']),low=turn(H-r),side=run(ny+1,i=>[o,H-r-i*p,'v']),round=[...base,...low,...side,...turn(r,1),[r,o,'h']];
+ const top=[...run(na,i=>[r+(i+1)*p,o,'h']),...run(ns,i=>[xa+dx*(i+1)/ns,o+D*(i+1)/ns,i==ns-1?'h':'v']),...run(n-na-nc,i=>[xb+(i+1)*p,o+D,'h'])],fold=run(Math.round((H-2*o-D)/p)-1,i=>[W-o,H-o-(i+1)*p,'v']);
+ // top edge of the back pocket: just under a stitch, so the thread wraps over it
+ const cardTop=H-o-(k-1)*st-ch,yo=r+Math.ceil((cardTop+6-r+h)/p-1e-6)*p-h,yi=H-o-Math.round((H-o-h-yo-D)/p)*p-h,fall=yi-yo,nt=Math.max(2,Math.ceil((st+4-2*h)/p-1e-6)+1),wing=2*h+(nt-1)*p;
+ const mt=Math.round(40/p),m0=Math.round((W/2-o)/p-mt/2),tail=i=>run(mt+1,j=>[W-o-(m0+j)*p,H-o-(i-1)*st,'h']),tl=W-o-(m0+mt)*p-o,tr=W-o-m0*p+o,ins=o+4;
+ const w=R(W),pt=(L,dy=0)=>L.map(([x,y,d])=>H_(x,y-dy,d)),flip=(L,tw)=>L.map(a=>({...a,x:R(tw-a.x)}));
+ const mir=c=>c.map(a=>a[0]=='A'?['A',a[1],1-a[2],w-a[3],a[4]]:[a[0],w-a[1],a[2]]);
+ const pair=(name,ht,v,holes,x2,y,z,extra={})=>{for(const j of[0,1]){const c=outline(v);pieces.push({name,w,h:R(ht),c:j?mir(c):c,holes:j?flip(holes,w):holes,marks:[],ly:R(fall+9),places:[[j?x2:0,R(y)]],z,...extra,...(extra.hp?{hp:j?-1:1}:{})})}};
+ const lay=k*s.tp+.8*k,stack=s.tl+s.tp+lay+(s.hid?.8:0),shrink=Math.round(Math.PI*(s.ts+s.tl)/2),need=Math.ceil(2*stack)+shrink,G=s.autoGap?Math.max(20+shrink,need):s.gap,lg=Math.max(2,G-shrink),TW=R(2*w+G),LW=R(2*w+lg),X=R(w+lg);
+ pieces.gap=G;
+ const both=(L,tw)=>[...L,...flip(L,tw)],body=[{x:0,y:0,r},...step(0,D)];
+ pieces.push({name:'Outer',w:TW,h:R(H),c:outline(box(TW,H,r,r,r,r)),holes:both(pt(round),TW),marks:[[w,0,w,R(H)],[R(w+G),0,R(w+G),R(H)]],ly:R(H/2),lx:w/2,places:[[-(TW-LW)/2,0]],z:0});
+ const half=pt([...round,...top,...(s.hid?[]:fold)]),R1=step(0,D).reverse();
+ pieces.push({name:'Lining',w:LW,h:R(H),c:outline([...body,{x:LW-R1[0].x,y:D},{x:LW-R1[1].x,y:R1[1].y,arc:3},{x:LW-R1[2].x,y:R1[2].y},{x:LW-R1[3].x,y:0,arc:3,sw:1},{x:LW,y:0,r},{x:LW,y:H,r},{x:0,y:H,r}]),holes:both(half,LW),marks:[[w,R(D),w,R(H)],[X,R(D),X,R(H)]],ly:R(H/2),lx:w/2,places:[[0,0]],z:1});
+ pair('Backing piece',H,[...body,{x:w,y:D},{x:w,y:H},{x:0,y:H,r}],pt([...round,...top,...fold,...run(k-1,i=>tail(i+2)).flat()]),X,0,1.5,{ly:R(H*.4),...(s.hid?{hp:1}:{})});
+ for(let i=k;i;i--){const y=yo+(k-i)*st,yb=H-(i-1)*st,z=3+(k-i)*2;
+  if(i==1)pair('Front pocket',H-y,[{x:0,y:0},...step(0,fall),{x:w,y:fall},{x:w,y:H-y},{x:0,y:H-y,r}],pt([...base,...low,...side.filter(a=>a[1]>y+1),...fold.filter(a=>a[1]>y+fall+1)],y),X,y,z);
+  else pair('T pocket',yb-y,[{x:0,y:0},...step(0,fall),{x:w,y:fall},{x:w,y:fall+wing},{x:w-ins,y:fall+wing},{x:tr,y:yb-y},{x:tl,y:yb-y},{x:ins,y:wing},{x:0,y:wing}],pt([...side.filter(a=>a[1]>y+1&&a[1]<y+wing-1),...fold.filter(a=>a[1]>y+fall+1&&a[1]<y+fall+wing-1),...tail(i)],y),X,y,z);
+  for(const j of[0,1])cards.push({x:(j?X:0)+(w-cw)/2,y:H-o-(i-1)*st-ch,w:cw,h:ch,z:z-1,i,j})}
+ const deep=H-o-(yi+(k-1)*st);
+ say(deep>=20,deep>=20?`Each side holds ${k} card${k>1?'s':''}. The front pocket is ${R(deep)} mm deep at its lowest`:'The front pocket is too shallow by the fold. Use fewer pockets or a smaller step');
+ say(fall+wing+5<=H-(k-1)*st-yo||k==1,`Back pockets taper to ${R(tr-tl)} mm at the bottom, to keep the wallet thin`);
+ say(G>=need,`Fold gap ${R(G)} mm; full of cards it needs about ${need} mm`);
+ say(W-2*o-cw>=2,`Pockets are ${R(W-2*o)} mm between stitch lines for a ${cw} mm wide card`);
+ const nt2=NOTES['£20'];say(LW-2*o>=nt2[0]+4&&H-o>=nt2[1]+2,`A £20 note lies flat in the cash pocket: ${R(LW-2*o)} × ${R(H-o)} mm inside`);
+ say(true,`Corners are ${R(r)} mm radius, worked out so ${nc} stitch${nc>1?'es go':' goes'} round each one`);
+ if(st!=s.step)say(true,`Pocket step rounded to ${R(st)} mm so holes line up`);
+ if(s.hid)say(true,'Hidden pocket: sew the row by the fold through the pockets and backing piece only, so it opens at the centre');
+ say(true,'Sew the pockets to the backing pieces first, then the stepped top edge to the lining. Glue the lining to the outer with the wallet folded and sew the sides and bottom. The bottom of the fold is glued, not sewn');
+ return finish(pieces,cards,checks,{...s,r},{P:w,H:R(H),TW,LW,closed:[w+G/2,R(H),2*stack+s.ts*2],seam:2*p*(round.length+top.length+fold.length+(k-1)*(mt+1)),off0:(TW-LW)/2})}
 function finish(pieces,cards,checks,s,info){
   const say=(ok,t)=>checks.push([ok,t]);
   const key=(w,holes,c,m)=>JSON.stringify([w,holes.map(h=>[R(m?w-h.x:h.x).toFixed(1),h.y.toFixed(1)].join()).sort(),c.filter(a=>a[0]=='A').map(a=>[R(m?w-a[3]:a[3]).toFixed(0),a[4].toFixed(0)].join()).length]);
@@ -744,14 +788,14 @@ for(const t of['input','keydown'])root.addEventListener(t,e=>{if(e.key!=='Escape
 const $=i=>root.getElementById(i),fresh=id=>({preset:id,...BASE,...PRESETS.find(p=>p[0]==id)[2]});
 let s=fresh('bifold'),v='in',sheet=0,hist=[],m;
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const fold=()=>s.kind=='fold',cardy=()=>s.kind!='passport'&&s.kind!='bag'&&s.kind!='dopp'&&s.kind!='pen'&&s.kind!='mini'&&s.kind!='bucket'&&s.kind!='roll'&&!small(),small=()=>['eye','tool','badge'].includes(s.kind),eye=()=>s.kind=='eye',ecase=()=>eye()&&s.form=='case',tool=()=>s.kind=='tool',one=()=>tool()&&s.form=='single',side=()=>tool()&&s.form=='side',edc=()=>tool()&&s.form=='edc',badge=()=>s.kind=='badge',bucket=()=>s.kind=='bucket',wroll=()=>s.kind=='roll',mini=()=>s.kind=='mini',truck=()=>mini()&&s.form=='truck',pass=()=>s.kind=='passport',slant=()=>s.form=='slant',pen=()=>s.kind=='pen',bag=()=>s.kind=='bag'||s.kind=='dopp'||pen()||bucket()||wroll()||small(),tote=()=>s.kind=='bag',dopp=()=>s.kind=='dopp',nb=()=>!bag(),catOf=id=>PRESETS.find(p=>p[0]==id)[4];
+const fold=()=>s.kind=='fold',cardy=()=>s.kind!='passport'&&s.kind!='bag'&&s.kind!='dopp'&&s.kind!='pen'&&s.kind!='mini'&&s.kind!='bucket'&&s.kind!='roll'&&!small(),small=()=>['eye','tool','badge'].includes(s.kind),eye=()=>s.kind=='eye',ecase=()=>eye()&&s.form=='case',tool=()=>s.kind=='tool',one=()=>tool()&&s.form=='single',side=()=>tool()&&s.form=='side',edc=()=>tool()&&s.form=='edc',badge=()=>s.kind=='badge',bucket=()=>s.kind=='bucket',wroll=()=>s.kind=='roll',mini=()=>s.kind=='mini',truck=()=>mini()&&s.form=='truck',pass=()=>s.kind=='passport',slant=()=>s.form=='slant',stepd=()=>s.kind=='step',pen=()=>s.kind=='pen',bag=()=>s.kind=='bag'||s.kind=='dopp'||pen()||bucket()||wroll()||small(),tote=()=>s.kind=='bag',dopp=()=>s.kind=='dopp',nb=()=>!bag(),catOf=id=>PRESETS.find(p=>p[0]==id)[4];
 let tab='start',mem={};
 const F=[
 [0,[
  ['back','Behind the pockets',{cash:'Cash pocket',lined:'Closed lining'},0,0,0,()=>fold()&&!s.clip],
- ['hid','Hidden pockets','behind the pockets, open at the centre',0,0,0,()=>fold()&&!s.pport],
- ['tee','T-shaped back pockets','keeps the edges thin; off makes them full width',0,0,0,()=>(cardy()&&Math.max(...s.ks)>1)||(((pass()&&!slant())||truck())&&s.pk>1)],
- ['coin','Outside coin pocket','with a popper flap',0,0,0,()=>fold()&&!s.zipr],['notch','Thumb notch','',0,0,0,()=>cardy()||badge()],
+ ['hid','Hidden pockets','behind the pockets, open at the centre',0,0,0,()=>(fold()&&!s.pport)||stepd()],
+ ['tee','T-shaped back pockets','keeps the edges thin; off makes them full width',0,0,0,()=>(cardy()&&!stepd()&&Math.max(...s.ks)>1)||(((pass()&&!slant())||truck())&&s.pk>1)],
+ ['coin','Outside coin pocket','with a popper flap',0,0,0,()=>fold()&&!s.zipr],['notch','Thumb notch','',0,0,0,()=>(cardy()&&!stepd())||badge()],
  ['pk','Rows of card pockets',{0:'None',1:'1',2:'2',3:'3'},0,0,0,()=>(pass()&&!slant())||mini()||badge()],['pkb','Pockets on both sides','',0,0,0,()=>(pass()&&!slant()&&s.pk>0)||(mini()&&!(truck()&&s.tcoin))],['tcoin','Coin pocket on the other side','',0,0,0,truck],['cslots','Card slots on the front',{0:'None',1:'1',2:'2',3:'3'},0,0,0,()=>tote()&&s.zip],['thand','Top handle','as well as any strap',0,0,0,()=>tote()&&s.flap&&((s.bd>=26&&s.bw>=160)||s.thand)],
  ['flapS','Shape of flap',{curve:'Curved',point:'Pointed'},0,0,0,ecase],['nose','Nose bridge','an arch inside that holds the glasses',0,0,0,ecase],['fix','Fixes to the belt with',{loop:'Belt loop',clip:'Metal clip',none:'Nothing'},0,0,0,()=>tool()&&!side()],['clearw','Clear plastic window','off leaves the front open',0,0,0,badge],
   ['flap','Flap over the front','',0,0,0,()=>one()||(tote()&&!s.zip)||(pen()&&s.form=='sleeve')],['close','Popper on the flap','',0,0,0,()=>(tote()||(pen()&&s.form=='sleeve'))&&s.flap],['zip','Zip along the top','no depth, two flat panels',0,0,0,()=>tote()&&!s.flap&&s.strap=='none'],
@@ -765,23 +809,23 @@ const F=[
 [2,[['off','Or type your own','mm',2,6,.1]]],
 ['What it holds',[
  ['cardW','Card length','mm',50,120,.1,()=>cardy()||mini()||badge()],['cardH','Card width','mm',30,90,.1,()=>cardy()||mini()||badge()],
- ['port','Cards stand upright','',0,0,0,()=>(cardy()&&!s.pport)||badge()],
+ ['port','Cards stand upright','',0,0,0,()=>(cardy()&&!s.pport&&!stepd())||badge()],
  ['note','Largest note',Object.fromEntries(Object.keys(NOTES).map(k=>[k,k=='none'?'Any size':k])),0,0,0,()=>(fold()&&s.back=='cash')||truck()],
  ['minH','Smallest finished height','mm, 0 to fit the contents',0,250,1,fold],
  ['drop','Cash pocket front lower by','mm, rounds to stitch spacing',0,20,1,()=>fold()&&s.back=='cash'],
  ['upright','Notes stand on end','',0,0,0,()=>fold()&&s.back=='cash'&&!longish()],
  ['gOpen','Coin pocket opens','mm at the top',8,40,1,()=>(fold()&&(s.coin||s.cin>=0))||(truck()&&s.tcoin)],['coinH','Outside coin pocket depth','mm',40,120,1,()=>fold()&&s.coin]]],
 ['Pocket sizes',[
- ['step','Step between pockets','mm, rounds to stitch spacing',5,25,1,()=>cardy()||mini()||(badge()&&s.pk>1)],['expose','Card showing','mm above its pocket',5,30,1,()=>cardy()||truck()||(badge()&&s.pk>0)],
+ ['step','Step between pockets','mm, rounds to stitch spacing',5,25,1,()=>cardy()||mini()||(badge()&&s.pk>1)],['expose','Card showing','mm above its pocket',5,30,1,()=>(cardy()&&!stepd())||truck()||(badge()&&s.pk>0)],
  ['idB','Leather round ID window','mm',6,16,.5,()=>(cardy()&&s.id>=0)||badge()],['sleeve','Sleeve width','mm',30,85,1,()=>pass()],
- ['ease','Room for the item','mm wider than the item',0,15,.5,()=>nb()||badge()],['top','Space above top card','mm',0,20,1,()=>cardy()&&!longish()&&!s.clip]]],
+ ['ease','Room for the item','mm wider than the item',0,15,.5,()=>nb()||badge()],['top','Space above top card','mm',0,20,1,()=>cardy()&&!longish()&&!s.clip&&!stepd()]]],
 ['Flap and straps',[['br','Corner radius','mm',6,80,1,()=>tote()||s.form=='wrap'],['flapC','Flap covers','% of the front',20,95,1,()=>(tote()&&s.flap)||ecase()],['strapW','Strap or handle width','mm',5,50,1,()=>(tote()&&s.strap!='none')||(dopp()&&s.hdl&&s.form!='corner')||(pen()&&s.form=='roll')||bucket()||wroll()||badge()],['strapL','Strap or handle length','mm',200,1600,10,()=>(tote()&&s.strap!='none')||(pen()&&s.form=='roll')||bucket()||wroll()||badge()]]],
-['Holes and corners',[['hole','Stitch hole','mm across',.3,2,.1],['r','Corner radius','mm',0,8,.5,nb],['barL','Clip bar length','mm, end to end',55,90,.5,()=>fold()&&s.clip],['grom','Eyelet hole','mm, 0 for none on a wallet',0,14,.5,()=>truck()||bucket()||wroll()||badge()],['popper','Popper hole','mm, about 3 for Line 20, 4 for Line 24',1,12,.1,()=>mini()||ecase()||(one()&&s.flap)||((tote()||(pen()&&s.form=='sleeve'))&&s.flap&&s.close)||(fold()&&(s.coin||s.cin>=0))]]],
+['Holes and corners',[['hole','Stitch hole','mm across',.3,2,.1],['r','Corner radius','mm',0,8,.5,()=>nb()&&!stepd()],['barL','Clip bar length','mm, end to end',55,90,.5,()=>fold()&&s.clip],['grom','Eyelet hole','mm, 0 for none on a wallet',0,14,.5,()=>truck()||bucket()||wroll()||badge()],['popper','Popper hole','mm, about 3 for Line 20, 4 for Line 24',1,12,.1,()=>mini()||ecase()||(one()&&s.flap)||((tote()||(pen()&&s.form=='sleeve'))&&s.flap&&s.close)||(fold()&&(s.coin||s.cin>=0))]]],
 ['Leather and fold',[
  ['ts','Outer thickness','mm',.6,3,.1,()=>s.kind=='bag'?s.flap:s.kind!='holder'&&!dopp()&&!bucket()&&!wroll()&&!badge()&&!(eye()&&!ecase())],['tl','Lining thickness','mm',.4,2.5,.1,()=>cardy()||truck()],['tp','Pocket thickness','mm, after skiving',.4,2.5,.1,nb],
  ['autoGap','Work out the fold gap','from thickness and cards',0,0,0,()=>s.kind!='holder'&&nb()&&!(mini()&&!truck())],['gap','Fold gap','mm',2,40,.5,()=>s.kind!='holder'&&nb()&&!(mini()&&!truck())&&!s.autoGap]]],
 ['Laser bed',[['bedW','Bed width','mm',100,1500,1],['bedH','Bed height','mm',100,1500,1],['all','Lay out every piece','off cuts one template per shape',0,0,0]]]];
-const QUICK={pitch:[3,3.38,3.85,4,5,6],off:[2.5,3,3.5,4,5]},FLAT=()=>s.zipr?25:20,longish=()=>['long','lpurse','zlong','ziptravel'].includes(s.preset),max=()=>{const m=PRESETS.find(p=>p[0]==s.preset)[3];if(!longish())return m;let k=1;while(k<m&&build({...s,ks:[k+1,k+1]}).closed[2]<=FLAT())k++;return k},tot=()=>s.ks.reduce((a,b,j)=>a+(j==s.id||j==s.cin?0:b),0),lays=()=>s.preset=='long'?['']:s.preset=='lpurse'?['','cin1','cin0']:s.preset=='holder'?['','id1']:s.preset=='bfold'?['id1','id0']:s.preset=='clip'?['','id1','id0']:s.n==3?['','id1','id0','id2']:['','id1','id0','cin1','cin0'],apply=l=>({id:l[0]=='i'?+l.slice(-1):-1,cin:l[0]=='c'?+l.slice(-1):-1}),cur=()=>s.id>=0?'id'+s.id:s.cin>=0?'cin'+s.cin:'';
+const QUICK={pitch:[3,3.38,3.85,4,5,6],off:[2.5,3,3.5,4,5]},FLAT=()=>s.zipr?25:20,longish=()=>['long','lpurse','zlong','ziptravel'].includes(s.preset),max=()=>{const m=PRESETS.find(p=>p[0]==s.preset)[3];if(!longish())return m;let k=1;while(k<m&&build({...s,ks:[k+1,k+1]}).closed[2]<=FLAT())k++;return k},tot=()=>s.ks.reduce((a,b,j)=>a+(j==s.id||j==s.cin?0:b),0),lays=()=>s.preset=='long'||stepd()?['']:s.preset=='lpurse'?['','cin1','cin0']:s.preset=='holder'?['','id1']:s.preset=='bfold'?['id1','id0']:s.preset=='clip'?['','id1','id0']:s.n==3?['','id1','id0','id2']:['','id1','id0','cin1','cin0'],apply=l=>({id:l[0]=='i'?+l.slice(-1):-1,cin:l[0]=='c'?+l.slice(-1):-1}),cur=()=>s.id>=0?'id'+s.id:s.cin>=0?'cin'+s.cin:'';
 // Pictures on the tiles are drawn a few at a time once the page is up, so building Templates never holds the app up
 const TQ=[],TC=new Map(),thumb=t=>{TQ.push(t);return`<svg class="tq" data-q="${TQ.length-1}"></svg>`};
 const fillQ=el=>{const t=TQ[el.dataset.q],k=JSON.stringify(t);let h=TC.get(k);if(h==null){try{h=view(build(t),t,'in',0)}catch(e){h='<svg></svg>'}TC.set(k,h)}el.outerHTML=h};
@@ -796,7 +840,7 @@ const field=([k,l,u,a,b,st])=>{const sel=typeof u=='object',chk=typeof BASE[k]==
 for(const[t,fs]of F)if(typeof t=='number')$('g'+t).innerHTML=fs.map(field).join('');else $('groups').insertAdjacentHTML('beforeend',`<div class="grp"><h3>${t}</h3>${fs.map(field).join('')}</div>`);
 for(const k in QUICK)$('q-'+k).innerHTML=QUICK[k].map(x=>`<button data-q="${k}" data-x="${x}">${x} mm</button>`).join('');
 const flat=F.flatMap(f=>f[1]);
-const hidOn=()=>fold()&&s.hid;
+const hidOn=()=>(fold()||stepd())&&s.hid;
 function paint(keep){const cat=catOf(s.preset),st=tab=='start';if(!st)tab=cat;
  $('start').hidden=!st;$('tabs').hidden=st;$('design').hidden=$('low').hidden=$('tools').hidden=st;root.querySelectorAll('[data-tab]').forEach(b=>b.dataset.tab==tab?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));{const n=$('tabs'),b=n.querySelector('[aria-current]');n.scrollLeft=b.offsetLeft+b.offsetWidth/2-n.clientWidth/2}
  if(mem[cat]||!st)$('again').hidden=false;$('again').textContent='Carry on: '+PRESETS.find(p=>p[0]==s.preset)[1].toLowerCase().replace(/\bid\b/g,'ID');
@@ -812,9 +856,9 @@ function paint(keep){const cat=catOf(s.preset),st=tab=='start';if(!st)tab=cat;
   const same=s.ks.every(q=>q==s.ks[0]),k=Math.max(...s.ks);on('[data-n]',b=>same&&+b.dataset.n==k);
   $('tot').textContent=(longish()?`Up to ${max()} a side, so it stays under ${FLAT()} mm thick and ${s.zipr?'the zip closes':'folds shut'}. Thinner pocket leather allows more. `:'')+tot()+' card pockets in total'+(s.id>=0?', plus a clear ID window':s.cin>=0?', plus an internal coin pocket':'')+(hidOn()?(s.n==3?', and a hidden pocket behind each outer side':', and a hidden pocket behind each side'):'');
   const f=root.activeElement?.dataset?.l;$('lays').innerHTML=lays().map(i=>{const x=apply(i),a=s.ks.map(()=>k);return`<button data-l="${i}" aria-pressed="${i==cur()&&(same||i!='')}">${thumb({...s,ks:a,...x})}<span>${a.map((q,j)=>j==x.id?'ID':j==x.cin?'Coin':q).join(' + ')}</span></button>`}).join('');if(f!=null)root.querySelector(`[data-l="${f}"]`)?.focus()}
- root.querySelectorAll('[data-v]').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.v==v);if(b.dataset.v=='out')b.hidden=s.kind!='fold';if(b.dataset.v=='beh')b.hidden=!hidOn()});
+ root.querySelectorAll('[data-v]').forEach(b=>{b.setAttribute('aria-pressed',b.dataset.v==v);if(b.dataset.v=='out')b.hidden=!fold()&&!stepd();if(b.dataset.v=='beh')b.hidden=!hidOn()});
  if(v=='beh'&&!hidOn()){v='in';return paint(keep)}
- if(v=='out'&&s.kind!='fold'){v='in';return paint(keep)}
+ if(v=='out'&&!fold()&&!stepd()){v='in';return paint(keep)}
  $('draw').innerHTML=v=='cut'?(m.sheets.length?sheetSVG(m.sheets[sheet],s,true):''):view(m,s,v);
  $('sheets').hidden=v!='cut'||m.sheets.length<2;$('sheets').innerHTML=m.sheets.map((_,i)=>`<button data-s="${i}" aria-pressed="${i==sheet}">Sheet ${i+1}</button>`).join('');
  $('save').textContent=m.sheets.length>1?`Download sheet ${sheet+1} of ${m.sheets.length}`:'Download SVG';$('save').disabled=!m.sheets.length;
@@ -827,8 +871,8 @@ const OLD={classic:'bifold',sleeve:'holder'}; // names used by templates saved b
 const valid=o=>{let id=OLD[o?.preset]||o?.preset;if(!PRESETS.some(p=>p[0]==id))id='bifold';const t=fresh(id),d=t.ks,mx=PRESETS.find(p=>p[0]==id)[3];
  for(const k in BASE)if(k!='ks'&&typeof o?.[k]==typeof BASE[k])t[k]=o[k];t.n=d.length;t.kind=fresh(id).kind;t.form=fresh(id).form;t.clip=fresh(id).clip;t.zipr=fresh(id).zipr;if(t.clip)t.back='lined';if(t.zipr)t.coin=false;if(!(t.note in NOTES))t.note='none';if(t.back!='lined')t.back='cash';
  for(const[k,,u,a,b]of flat)if(typeof BASE[k]=='number'&&typeof u!='object')t[k]=Math.min(b,Math.max(a,t[k]||a));
- let q=Array.isArray(o?.ks)?o.ks:o?.k?d.map(()=>o.k):d;q=d.map((_,i)=>Math.min(mx,Math.max(0,Math.round(q[i])||0)));if(!['none','cross','handles'].includes(t.strap))t.strap='none';if(!['curve','point'].includes(t.flapS))t.flapS='curve';if(!['loop','clip','none'].includes(t.fix))t.fix='loop';t.soft=fresh(id).soft;t.pport=fresh(id).pport;if(t.pport){t.hid=true;t.port=false}t.cslots=Math.min(3,Math.max(0,Math.round(t.cslots)||0));t.pens=Math.round(t.pens);t.pk=Math.min(3,Math.max(0,Math.round(t.pk)||0));if(t.kind=='bag'){if(t.zip)t.flap=false,t.strap='none'}t.ks=mx&&!q.some(x=>x)?d:mx?q:d;t.id=mx&&id!='long'&&id!='lpurse'&&Number.isInteger(t.id)&&t.id>=0&&t.id<d.length?t.id:-1;if(id=='bfold'&&t.id<0)t.id=1;t.cin=t.id<0&&d.length==2&&COINS.includes(id)&&(t.cin===0||t.cin===1)?t.cin:-1;if(t.id>=0&&!t.ks.some((x,j)=>x&&j!=t.id))t.id=-1;return t};
-const pick=id=>{push();const o=s,same=catOf(o.preset)==catOf(id)&&(o.kind=='bag')==(PRESETS.find(p=>p[0]==id)[2].kind=='bag');s=fresh(id);for(const k of same?KEEP:['bedW','bedH','all'])if(k!='ts'||(o.form=='pot')==(s.form=='pot'))s[k]=o[k]; // the pot needs its own thicker leather
+ let q=Array.isArray(o?.ks)?o.ks:o?.k?d.map(()=>o.k):d;q=d.map((_,i)=>Math.min(mx,Math.max(0,Math.round(q[i])||0)));if(!['none','cross','handles'].includes(t.strap))t.strap='none';if(!['curve','point'].includes(t.flapS))t.flapS='curve';if(!['loop','clip','none'].includes(t.fix))t.fix='loop';t.soft=fresh(id).soft;t.pport=fresh(id).pport;if(t.pport){t.hid=true;t.port=false}t.cslots=Math.min(3,Math.max(0,Math.round(t.cslots)||0));t.pens=Math.round(t.pens);t.pk=Math.min(3,Math.max(0,Math.round(t.pk)||0));if(t.kind=='bag'){if(t.zip)t.flap=false,t.strap='none'}t.ks=mx&&!q.some(x=>x)?d:mx?q:d;t.id=mx&&id!='stepped'&&id!='long'&&id!='lpurse'&&Number.isInteger(t.id)&&t.id>=0&&t.id<d.length?t.id:-1;if(id=='bfold'&&t.id<0)t.id=1;t.cin=t.id<0&&d.length==2&&COINS.includes(id)&&(t.cin===0||t.cin===1)?t.cin:-1;if(t.id>=0&&!t.ks.some((x,j)=>x&&j!=t.id))t.id=-1;return t};
+const pick=id=>{push();const o=s,same=catOf(o.preset)==catOf(id)&&(o.kind=='bag')==(PRESETS.find(p=>p[0]==id)[2].kind=='bag');s=fresh(id);for(const k of same&&!('pitch' in PRESETS.find(p=>p[0]==id)[2])?KEEP:['bedW','bedH','all'])if(k!='ts'||(o.form=='pot')==(s.form=='pot'))s[k]=o[k]; // the pot needs its own thicker leather
  sheet=0;v='in';tab=catOf(id);say('');paint()};
 const KEEP=['pitch','off','hole','ts','tl','tp','bedW','bedH','all','popper'];
 $('ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
@@ -855,7 +899,7 @@ $('reset').onclick=()=>{push();s=fresh(s.preset);paint()};
 const slim=t=>{const f=fresh(t.preset),o={preset:t.preset};for(const k in BASE)if(JSON.stringify(t[k])!=JSON.stringify(f[k]))o[k]=t[k];return o};
 const mk=(t,name)=>({k:'style',name:name||title(t),s:slim(t)}),marked=()=>{const on=lwMarks.has(mk(s));$('mark').textContent=on?'Bookmarked':'Bookmark';$('mark').setAttribute('aria-pressed',on);root.querySelectorAll('#mine [data-b]').forEach(b=>{const r=rows.find(x=>x.id==b.dataset.b);b.textContent=r&&lwMarks.has(mk(valid(r.s)))?'Bookmarked':'Bookmark'})};
 $('mark').onclick=()=>{lwMarks.toggle(mk(s))};
-const title=t=>`${PRESETS.find(p=>p[0]==t.preset)[1]}${t.kind=='fold'||t.kind=='holder'?` ${t.ks.reduce((a,b,j)=>a+(j==t.id||j==t.cin?0:b),0)} pocket${t.id>=0?' ID':t.cin>=0?' coin':''}`:''}`;
+const title=t=>`${PRESETS.find(p=>p[0]==t.preset)[1]}${t.kind=='fold'||t.kind=='holder'||t.kind=='step'?` ${t.ks.reduce((a,b,j)=>a+(j==t.id||j==t.cin?0:b),0)} pocket${t.id>=0?' ID':t.cin>=0?' coin':''}`:''}`;
 const leather=t=>{const d=build(t),out=[];let x=0,y=0,row=0;const all=[...d.uniq.filter(q=>!q.clear&&!q.tpl).flatMap(q=>Array(q.qty).fill([q.label,flatPts(q.c),q.w,q.h])),
   ...(d.strips||[]).flatMap(q=>{const l=Math.min(q[1],280);return Array(q[3]).fill([q[0],[[0,0],[l,0],[l,q[2]],[0,q[2]]],l,q[2],[q[1],q[2]]])})];   // a long strap is drawn short, but counted at its real length
  for(const[name,p,w,h,real]of all){if(x&&x+w>620){x=0;y+=row+12;row=0}out.push({layer:0,closed:true,name,...(real?{real}:{}),pts:[...p,p[0]].map(a=>[x+a[0],-(y+a[1])])});x+=w+12;row=Math.max(row,h)}
