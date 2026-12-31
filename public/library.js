@@ -104,7 +104,11 @@ const lwLib=(()=>{
   function photos(){const m=new Map(),add=(s,u)=>{const k=key(s);if(k&&picOk(u)&&!m.has(k))m.set(k,u)};
     if(STOCK)[...STOCK.v,...(STOCK.u||[])].forEach(x=>add(x.sku,x.img));db.orders.forEach(o=>((o.shopify&&o.shopify.items)||[]).forEach(i=>add(i.sku,i.img)));return m}
   el.addEventListener("error",e=>{if(e.target.matches(".libpic>img"))e.target.remove()},true);
+  // Its picture and name for the To make list. null: deleted. undefined: not loaded yet
+  function face(id){if(!rows)return;const t=byId(id);if(!t||t.gone)return null;const M=db?photos():new Map(),s=t.info.skus.find(x=>M.has(key(x)));
+    return{name:t.name,sub:[dirOf(t),t.info.skus[0]].filter(Boolean).join(" · "),pic:(s?`<img alt="" loading="lazy" src="${esc(picAt(M.get(key(s)),120))}">`:"")+draw(t)}}
   function panel(){
+    lwMarks.paint();
     const M=db?photos():new Map(),shot=t=>{const s=t.info.skus.find(x=>M.has(key(x)));return s?`<img alt="" loading="lazy" src="${esc(picAt(M.get(key(s)),300))}">`:""};
     const L=live(),gone=(rows||[]).filter(t=>t.gone),q=(el.querySelector("#libQ")?.value||"").trim().toLowerCase(),focus=document.activeElement?.id==="libQ";
     const S=L.filter(t=>!q||[t.name,t.file,dirOf(t),...t.info.skus].join(" ").toLowerCase().includes(q));
@@ -179,7 +183,7 @@ const lwLib=(()=>{
       <div class="money-list"><div><span>Folder</span><span>${esc(dirOf(t))}</span></div><div><span>SKU${t.info.skus.length===1?"":"s"}</span><span>${esc(t.info.skus.join(", "))||"None yet"}</span></div>
         ${t.info.ft?`<div><span>Leather for one, before waste</span><span>${fmtFt(t.info.ft)}</span></div>`:""}<div><span>File</span><span>${esc(t.file)}, ${mb(t.size)}</span></div><div><span>Added</span><span>${fmtDate(new Date(t.at).toISOString().slice(0,10))}</span></div></div>
       <div class="lb-foot libfoot">${D.kill?`<span class="hint">Delete this template? You can put it back for 30 days.</span><button class="btn ghost" data-lib="keep">Keep</button><button class="btn danger-fill" data-lib="kill">Delete</button>`
-        :`<button class="btn danger" data-lib="ask">Delete</button><button class="btn ghost" data-lib="edit">Edit</button><button class="btn ${o&&t.info.ft?"ghost":""}" data-lib="get">Download file</button>${o&&t.info.ft?`<button class="btn" data-act="libUse" data-id="${t.id}" data-ord="${esc(o.id)}">Use for costing</button>`:""}`}</div></div>`}
+        :`<button class="btn danger" data-lib="ask">Delete</button><button class="btn ghost" data-lib="edit">Edit</button><button class="btn ghost" data-lib="mark" aria-pressed="${lwMarks.has({k:"lib",ref:t.id})}">${lwMarks.has({k:"lib",ref:t.id})?"Bookmarked":"Bookmark"}</button><button class="btn ${o&&t.info.ft?"ghost":""}" data-lib="get">Download file</button>${o&&t.info.ft?`<button class="btn" data-act="libUse" data-id="${t.id}" data-ord="${esc(o.id)}">Use for costing</button>`:""}`}</div></div>`}
   function editor(){
     const L=D.list,many=L.length>1;
     return `<div class="lb-card libed" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${D.add?(L.length?many?`${L.length} templates to add`:"Add a template":"Nothing to add"):"Edit template"}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
@@ -201,6 +205,7 @@ const lwLib=(()=>{
     if(left.length){mine.list=left;mine.bad=[];mine.err=`${done?plural(done,"template")+" saved. ":""}${left.length>1?`${left.length} didn't save`:`${left[0].name} didn't save`}: ${why}`;if(D===mine)paint();return}
     D=mine.from||null;paint();toast(done>1?`${done} templates saved`:"Template saved")}
   document.addEventListener("click",async e=>{const b=e.target.closest("[data-lib]");if(!b||!D||D.busy)return;const a=b.dataset.lib,i=+b.dataset.i,d=D.list&&D.list[i];
+    if(a==="mark"){const t=byId(D.view);lwMarks.toggle({k:"lib",ref:t.id,name:t.name});paint();document.querySelector("#libModal [data-lib=mark]")?.focus();return}
     if(a==="close")close();else if(a==="ownadd"){const o=db.orders.find(x=>x.id===D.ord)||cur(),S=o&&D.own[0]!=="x"?bareLines(o):[];choose(0,S.length===1&&o.shopify.items[S[0]].sku?[o.shopify.items[S[0]].sku]:null)}else if(a==="cancel")close(true);else if(a==="save")save();
     else if(a==="menu")drop(d.menu?-1:i);else if(a==="exp"){d.exp=d.exp===b.dataset.p?"":b.dataset.p;hits(i)}
     else if(a==="prod"){const S=b.dataset.s.split("\n"),K=S.map(key);if(b.getAttribute("aria-pressed")==="true")d.skus=d.skus.filter(x=>!K.includes(key(x)));else S.forEach(s=>{if(d.skus.length<200&&!d.skus.some(x=>key(x)===key(s)))d.skus.push(s)});d.touched=D.dirty=true;d.auto=false;skuPaint(i)}
@@ -282,5 +287,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();

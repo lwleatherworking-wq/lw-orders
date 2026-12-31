@@ -438,6 +438,8 @@ h1 .tip,h2 .tip{position:relative;margin-left:9px;vertical-align:middle;font-fam
 .libpic svg{width:100%;height:100%;min-height:0}.libpic path,.libbig path{fill:none;stroke:var(--ink);stroke-width:1.2;vector-effect:non-scaling-stroke}button.libpic{cursor:pointer}
 .libbig{height:min(42vh,320px);min-height:0;margin-bottom:12px}.libbig svg{height:100%}.lb-prev.libbig path{stroke:var(--ink)}
 .libmain select{width:100%}
+.marks{font-family:var(--f-body);color:var(--ink);background:var(--panel);border:1px solid var(--edge);border-radius:10px;padding:14px 18px;margin-bottom:12px}.mkhead{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px}.mkhead h3{margin:0;font:600 18px/1.05 var(--f-body)}.mkhead small{color:var(--muted);font-weight:500}.marks .hint{margin:4px 0 8px}
+.marks ol{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:6px}.marks .rq{grid-template-columns:26px 52px minmax(0,1fr) auto;gap:0 10px;padding:6px 8px;border-radius:6px}.marks .rq:first-child{border-left-color:var(--flame)}.marks .sorting .rq{grid-template-columns:40px minmax(0,1fr) 40px 40px 40px;gap:0;padding:0}.marks .rq .libpic,.mkpic{width:52px;height:44px;overflow:hidden}.mkpic svg{width:100%;height:100%;display:block}.mknum{text-align:center;font-weight:600}.marks .rq .rqgo:disabled{opacity:.6}.marks .rqgo b{white-space:normal;overflow-wrap:anywhere}.marks .rq .btn{min-height:40px;padding:0 12px;border:1px solid var(--line);color:var(--ink)}
 .libgone{margin-top:14px;font-size:.9rem}.libgone summary{cursor:pointer;padding:8px 0;color:var(--muted)}
 .libfoot{flex-wrap:wrap}.libfoot .danger{margin-right:auto}.libfoot .hint{flex:1;margin:0;align-self:center}
 #libModal .money-list>div{gap:16px}#libModal .money-list span:last-child{overflow-wrap:anywhere;text-align:right}
@@ -696,6 +698,7 @@ body{touch-action:pan-y pinch-zoom}   /* sideways movement is ours: the phone on
 <script src="/store.js"></script>
 <script src="/templates.js"></script>
 <script src="/library.js"></script>
+<script src="/marks.js"></script>
 <script src="/mail.js"></script>
 <script src="/app.js"></script>
 
