@@ -25,7 +25,7 @@ test("only real templates are kept, and only when signed in", async () => { cons
 test("backups hold the templates too", async () => { const { go } = await start(); await go("/api/docs/o_a", "PUT", { body: { id: "a" } }); await go("/api/designs/tabc1234", "PUT", { name: "Belt pouch", s: { preset: "tknife" } });
   const id = (await go("/api/backups", "POST")).j.id, b = (await go("/api/backups/" + id)).j; assert.deepEqual(b.orders, [{ id: "a" }]); assert.equal(b.designs[0].name, "Belt pouch"); assert.deepEqual(b.designs[0].s, { preset: "tknife" }); });
 test("every design draws cleanly, with its holes on the leather and its sheets on the bed", () => {
-  assert.equal(A.PRESETS.length, 51);
+  assert.equal(A.PRESETS.length, 52);
   for (const [id, , o] of A.PRESETS) { const s = { ...A.BASE, ...o }, m = A.build(s); assert.deepEqual(m.checks.filter(c => !c[0]), [], id); assert.ok(m.sheets.length && !m.sheets.bad.length, id);
     for (const q of m.uniq) { const p = A.flatPts(q.c); for (const h of q.holes) assert.ok(A.inside(p, h.x, h.y), `${id} ${q.label}`); }
     const svg = m.sheets.map(x => A.sheetSVG(x, s, false)).join(""); assert.match(svg, /width="300mm" height="400mm"/); assert.doesNotMatch(svg + A.view(m, s, "in"), /NaN|undefined/); } });
@@ -52,4 +52,15 @@ test("the stepped bifold's layers line up, whatever the stitching", () => {
     for (const q of m.pieces) { const p = A.flatPts(q.c); for (const h of q.holes) { assert.ok(A.inside(p, h.x, h.y), at + q.name); assert.ok(p.every((a, i) => { const b = p[(i + 1) % p.length], vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((h.x - a[0]) * vx + (h.y - a[1]) * vy) / (vx * vx + vy * vy))); return Math.hypot(h.x - a[0] - t * vx, h.y - a[1] - t * vy) > 1.45; }), at + q.name); } }
   }
   const m = A.build(base); assert.deepEqual(m.uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Outer", 227.74, 93.73, 76], ["Lining", 224.74, 93.73, 114], ["Backing piece", 102.37, 93.73, 89], ["T pocket", 102.37, 47.37, 15], ["Front pocket", 102.37, 47.37, 34]]);
+});
+test("the laced bag's holes pair up round the curve, and nothing is lost when the side strip is split", () => {
+  const base = { ...A.BASE, ...A.PRESETS.find(p => p[0] === "laced")[2] };
+  for (const bw of [200, 230, 280]) for (const bh of [170, 185, 220]) for (const lace of [4, 5, 6]) for (const bd of [60, 80]) {
+    const m = A.build({ ...base, bw, bh, bd, lace }), at = `${bw}/${bh}/${lace}/${bd}`, q = n => m.pieces.find(x => x.name === n), lc = n => q(n).holes.filter(h => h.d === "lace"), f = lc("Front"), b = lc("Back and flap"), g = lc("Side and base strip"), top = g.filter(h => h.y < bd / 2).map(h => h.x);
+    assert.equal(f.length, b.length, at); assert.equal(g.length, 2 * f.length, at); const dy = b[0].y - f[0].y;
+    f.forEach((h, i) => { assert.ok(Math.abs(b[i].x - h.x) < .02 && Math.abs(b[i].y - dy - h.y) < .02, at); const o = f[f.length - 1 - i]; assert.ok(Math.abs(o.x + h.x - bw) < .03 && Math.abs(o.y - h.y) < .03, at); if (i) assert.ok(Math.abs(Math.hypot(h.x - f[i - 1].x, h.y - f[i - 1].y) - (top[i] - top[i - 1])) < .8, at); });
+    for (const x of m.pieces) { const P = A.flatPts(x.c); for (const h of x.holes) assert.ok(A.inside(P, h.x, h.y), at + x.name); for (const c of x.cuts || []) for (const [X, Y] of A.flatPts(c)) { assert.ok(A.inside(P, X, Y), at + x.name); for (const h of x.holes) assert.ok(Math.hypot(h.x - X, h.y - Y) > lace / 2 + 1.5, at + x.name); } }
+    const parts = m.sheets.flatMap(z => z.items).map(t => t.q).filter(t => /^Side/.test(t.label)); assert.equal(parts.reduce((n, t) => n + t.holes.length, 0), g.length, at); assert.equal(parts.reduce((n, t) => n + t.cuts.length, 0), 4, at); assert.ok(!m.sheets.bad.length, at);
+  }
+  assert.deepEqual(A.build(base).uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Front", 230, 185, 40], ["Back and flap", 230, 360, 36], ["Side and base strip", 478.33, 60, 72], ["Ring tab", 28, 100, 8], ["Strap end", 25, 150, 4]]);
 });

@@ -4,7 +4,7 @@
    names can't clash with the orders pages. app.js calls lwTemplates.open(). */
 (() => {
 /*CORE*/
-const BASE={kind:'fold',n:2,ks:[3,3],id:-1,cin:-1,hid:false,drop:5,gOpen:16,idB:9,port:false,back:'cash',note:'£20',upright:false,coin:false,coinH:60,popper:4,cardW:85.6,cardH:54,itemW:88,itemH:125,sleeve:55,ease:4,top:4,step:10,expose:14,tee:true,notch:false,pitch:5,off:3,hole:1,r:4,ts:1.5,tl:1.2,tp:1,autoGap:true,gap:12,bedW:300,bedH:400,all:false,pk:0,pkb:false,bw:240,bh:170,bd:60,br:25,flap:false,flapC:60,close:true,zip:false,strap:'none',strapW:20,strapL:1200,ipk:false,opk:false,form:'',hdl:false,pens:1,penD:13,penL:145,potS:80,potH:100,clip:false,barL:75,zipr:false,grom:8,minH:0,tcoin:false,cslots:0,thand:false,pport:false,toolL:102,toolW:31,toolT:18,torchD:20,fix:'loop',beltW:40,clipS:19,nose:false,flapS:'curve',clearw:true,soft:false};
+const BASE={kind:'fold',n:2,ks:[3,3],id:-1,cin:-1,hid:false,drop:5,gOpen:16,idB:9,port:false,back:'cash',note:'£20',upright:false,coin:false,coinH:60,popper:4,cardW:85.6,cardH:54,itemW:88,itemH:125,sleeve:55,ease:4,top:4,step:10,expose:14,tee:true,notch:false,pitch:5,off:3,hole:1,r:4,ts:1.5,tl:1.2,tp:1,autoGap:true,gap:12,bedW:300,bedH:400,all:false,pk:0,pkb:false,bw:240,bh:170,bd:60,br:25,flap:false,flapC:60,close:true,zip:false,strap:'none',strapW:20,strapL:1200,ipk:false,opk:false,form:'',hdl:false,pens:1,penD:13,penL:145,potS:80,potH:100,clip:false,barL:75,zipr:false,grom:8,minH:0,tcoin:false,cslots:0,thand:false,pport:false,toolL:102,toolW:31,toolT:18,torchD:20,fix:'loop',beltW:40,clipS:19,nose:false,flapS:'curve',clearw:true,soft:false,lace:5,ring:48};
 const COINS=['bifold','vbifold','slim','ziparound','lpurse','zlong','ziptravel']; // styles that can have a coin pocket inside
 const CATS=[['wallet','Wallets','Bifolds, trifolds, card holders, zip-around, money clip and trucker'],['passport','Passport holders','Passports, travel cards and documents'],['purse','Purses','Matinee, zip-around, card, envelope and coin purses'],['bag','Bags','Totes, crossbody, satchel, shoulder, bucket and more'],['dopp','Dopp kits','Wash bags: box, barrel, boxed corner and hanging roll'],['pen','Pen holders','Pen sleeves, cases, rolls, desk pots and pencil cases'],['eye','Sunglasses cases','Wrap-round cases, a flap pouch and a slip-in sleeve'],['tool','Tool holsters','Multitool, knife, sideways and four-pouch'],['badge','ID holders','Lanyard holders and a fold-over ID wallet']];
 const BAG={kind:'bag',note:'none',off:4,hole:1.2,ts:2,tp:1.2};
@@ -38,6 +38,7 @@ const PRESETS=[ // id, name, settings, most pockets on one panel
 ['clutch','Clutch bag',{...BAG,bw:270,bh:165,bd:30,br:15,flap:true,flapC:75,ipk:true},0,'bag'],
 ['satchel','Satchel',{...BAG,bw:275,bh:195,bd:85,br:20,flap:true,flapC:75,strap:'cross',thand:true,ipk:true},0,'bag'],
 ['shoulder','Shoulder bag',{...BAG,bw:260,bh:150,bd:65,br:30,flap:true,flapC:65,strap:'cross',strapL:650,ipk:true},0,'bag'],
+['laced','Half-moon laced bag',{...BAG,kind:'lace',hole:1.5,bw:230,bh:185,bd:60,flapC:61,strapW:25,strapL:1420},0,'bag'],
 ['bucket','Bucket bag',{...BAG,kind:'bucket',bh:240,bd:180,strapW:20,strapL:1100},0,'bag'],
 ['dbox','Box dopp kit',{...BAG,kind:'dopp',form:'wrap',bw:240,bh:130,bd:110,br:28,ts:1.8,hdl:true,strapW:20},0,'dopp'],
 ['dbarrel','Barrel dopp kit',{...BAG,kind:'dopp',form:'barrel',bw:230,bh:130,bd:130,ts:1.8,hdl:true,strapW:20},0,'dopp'],
@@ -76,6 +77,7 @@ function build(s){
  if(s.kind=='bag')return buildBag(s);
  if(s.kind=='dopp')return buildDopp(s);
  if(s.kind=='bucket')return buildBucket(s);
+ if(s.kind=='lace')return buildLaced(s);
  if(s.kind=='roll')return buildRoll(s);
  if(s.kind=='pen')return buildPen(s);
  if(s.kind=='mini')return buildMini(s);
@@ -308,7 +310,7 @@ function flatPts(c){const out=[];let x=0,y=0;for(const q of c){if(q[0]!='A'){[x,
 const inside=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++)if((P[i][1]>y)!=(P[j][1]>y)&&x<(P[j][0]-P[i][0])*(y-P[i][1])/(P[j][1]-P[i][1])+P[i][0])c=!c;return c};
 const segD=(x,y,a,b)=>{const vx=b[0]-a[0],vy=b[1]-a[1],l=vx*vx+vy*vy,k=l?Math.max(0,Math.min(1,((x-a[0])*vx+(y-a[1])*vy)/l)):0;return Math.hypot(x-a[0]-k*vx,y-a[1]-k*vy)};
 function joint(c,ya,yb,sh=0){const n=Math.max(1,Math.round((yb-ya)/90)),span=(yb-ya)/n,neck=Math.min(14,span*.3),head=neck*1.5,d=Math.min(9,span*.22),out=[[c,ya]];for(let i=0;i<n;i++){const m=ya+span*(i+.5+sh);out.push([c,m-neck/2],[c+d,m-head/2],[c+d,m+head/2],[c,m+neck/2])}out.push([c,yb]);return out}
-function halve(q){const flip=q.h>q.w,T=a=>flip?[a[1],a[0]]:a,P=flatPts(q.c).map(T),L=flip?q.h:q.w,hs=q.holes.map(h=>T([h.x,h.y]));let best=null;
+function halve(q){const flip=q.h>q.w,T=a=>flip?[a[1],a[0]]:a,P=flatPts(q.c).map(T),L=flip?q.h:q.w,hs=[...q.holes.map(h=>[h.x,h.y]),...(q.cuts||[]).flatMap(flatPts)].map(T);let best=null;
  for(let k=0;k<=30;k++)for(const sg of k?[1,-1]:[1]){const c=L/2+sg*k*.5+.013,X=[];P.forEach((a,i)=>{const b=P[(i+1)%P.length];if((a[0]<c)!=(b[0]<c))X.push([i,a[1]+(b[1]-a[1])*(c-a[0])/(b[0]-a[0])])});if(X.length!=2)continue;
    const ya=Math.min(X[0][1],X[1][1]),yb=Math.max(X[0][1],X[1][1]),near=hs.filter(h=>Math.abs(h[0]-c)<20);for(const sh of[0,.08,-.08,.16,-.16]){const J=joint(c,ya,yb,sh);let m=3;for(const h of near)for(let i=1;i<J.length;i++)m=Math.min(m,segD(h[0],h[1],J[i-1],J[i]));if(!best||m>best.m+.05)best={m,c,X,J}}if(best.m>=3)break}
  if(!best)return null;
@@ -316,8 +318,8 @@ function halve(q){const flip=q.h>q.w,T=a=>flip?[a[1],a[0]]:a,P=flatPts(q.c).map(
  const A=[...P.slice(u[0]+1,w[0]+1),...[...fwd].reverse()],B=[...P.slice(w[0]+1),...P.slice(0,u[0]+1),...fwd];
  return[A,B].sort((a,b)=>Math.min(...a.map(p=>p[0]))-Math.min(...b.map(p=>p[0]))).map(pg=>{const o=pg.map(T),x0=Math.min(...o.map(p=>p[0])),y0=Math.min(...o.map(p=>p[1])),w=R(Math.max(...o.map(p=>p[0]))-x0),h=R(Math.max(...o.map(p=>p[1]))-y0);
   const marks=[];for(const mk of q.marks){const N=200;let a=null,z=null;for(let i=0;i<=N;i++){const x=mk[0]+(mk[2]-mk[0])*i/N,y=mk[1]+(mk[3]-mk[1])*i/N,near=i==0?1e-3:i==N?-1e-3:0,ix=x+(mk[2]-mk[0])*near,iy=y+(mk[3]-mk[1])*near;if(inside(o,ix,iy)){a=a||[x,y];z=[x,y]}}if(a)marks.push([a[0]-x0,a[1]-y0,z[0]-x0,z[1]-y0])}
-  return{...q,c:o.map((p,i)=>[i?'L':'M',p[0]-x0,p[1]-y0]),w,h,marks,holes:q.holes.filter(k=>inside(o,k.x,k.y)).map(k=>({...k,x:R(k.x-x0),y:R(k.y-y0)})),part:1,lx:w/2,ly:h/2,vert:0}})}
-function fitBed(q,s){const A=s.bedW-8,B=s.bedH-8,ok=k=>(k.w<=A&&k.h<=B)||(k.h<=A&&k.w<=B),go=(k,d)=>{if(ok(k)||d>5||(k.cuts||[]).length)return[k];const z=halve(k);return z?z.flatMap(x=>go(x,d+1)):[k]};
+  return{...q,c:o.map((p,i)=>[i?'L':'M',p[0]-x0,p[1]-y0]),w,h,marks,holes:q.holes.filter(k=>inside(o,k.x,k.y)).map(k=>({...k,x:R(k.x-x0),y:R(k.y-y0)})),...(q.cuts?{cuts:q.cuts.filter(k=>inside(o,k[0][1],k[0][2])).map(k=>k.map(z=>z[0]=='A'?['A',z[1],z[2],z[3]-x0,z[4]-y0]:[z[0],z[1]-x0,z[2]-y0]))}:{}),part:1,lx:w/2,ly:h/2,vert:0}})}
+function fitBed(q,s){const A=s.bedW-8,B=s.bedH-8,ok=k=>(k.w<=A&&k.h<=B)||(k.h<=A&&k.w<=B),go=(k,d)=>{if(ok(k)||d>5||((k.cuts||[]).length&&!k.split))return[k];const z=halve(k);return z?z.flatMap(x=>go(x,d+1)):[k]};
  const out=go(q,0);if(out.length>1)out.forEach((k,i)=>{k.whole=q.label;k.label=q.label+' '+'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i]});return out}
 // ---- bags and purses: front, back with optional flap, and a strip round the sides and base
 function buildBag(s){
@@ -391,6 +393,36 @@ function buildBucket(s){
   let x=`<path d="${st}" fill="none" stroke="#3b1c0b" stroke-width="13"/><path d="${st}" fill="none" stroke="#8a4d27" stroke-width="11.6"/><ellipse cx="${R(D/2)}" cy="0" rx="${R(D/2)}" ry="${R(e)}" fill="#4a2712" stroke="#3b1c0b" stroke-width=".8"/><path d="M0 0L${R(tp)} ${R(H)}A${R(D/2-tp)} ${R(e*.8)} 0 0 0 ${R(D-tp)} ${R(H)}L${R(D)} 0A${R(D/2)} ${R(e)} 0 0 1 0 0Z" fill="#b9773f" stroke="#3b1c0b" stroke-width=".8"/><path d="M${R(tp)} ${R(H-9)}A${R(D/2-tp)} ${R(e*.8)} 0 0 0 ${R(D-tp)} ${R(H-9)}" fill="none" stroke="#f7d774" stroke-width="1.1" stroke-dasharray="4 2.4"/>`;
   const pt=f=>[D/2-Math.cos(Math.PI*f)*D/2*.98,ey+e*Math.sin(Math.PI*f)*.95],E=[.1,.32,.5,.68,.9].map(pt);x+=`<path d="M${E.map(q=>q.map(R).join(' ')).join('L')}" fill="none" stroke="#5a3016" stroke-width="3.4"/>`+E.map(q=>`<circle cx="${R(q[0])}" cy="${R(q[1])}" r="4.6" fill="#d9d4c5" stroke="#6b665a" stroke-width=".6"/><circle cx="${R(q[0])}" cy="${R(q[1])}" r="2.4" fill="#2b1509"/>`).join('')+`<path d="M${R(E[2][0])} ${R(E[2][1]+3)}q-9 22 -5 44M${R(E[2][0])} ${R(E[2][1]+3)}q10 18 7 38" fill="none" stroke="#5a3016" stroke-width="3.4" stroke-linecap="round"/>`;
   return miniFrame(D,H+up+e,0,-up,`${R(D)} mm across`,`${R(H)} mm`,x,dims,'Finished bucket bag')}})}
+// ---- half-moon bag: front, back with flap, and a side strip laced on with flat lace, closed by a ring pushed through a slot in the flap
+// Lace holes go in pairs: the lace shows across each pair and runs inside between them. They are spaced along the lace line, so the curved panels match the straight strip.
+function buildLaced(s){
+ const{pieces,checks,strips,add,H_,say}=kit(s),W=s.bw,H=s.bh,D=s.bd,lw=s.lace,E=lw+3,gap=2*lw,st=H*75/185,a=W/2,b=H-st,M=120;
+ const U=[],line=[[E,0]];for(let i=0;i<=M;i++){const t=Math.PI*i/M,nx=Math.cos(t)/a,ny=-Math.sin(t)/b,l=Math.hypot(nx,ny),x=a-a*Math.cos(t),y=st+b*Math.sin(t);U.push({x,y});line.push([x+E*nx/l,y+E*ny/l])}line.push([W-E,0]);
+ const cum=[0];for(let i=1;i<line.length;i++)cum.push(cum[i-1]+Math.hypot(line[i][0]-line[i-1][0],line[i][1]-line[i-1][1]));
+ const L=cum[cum.length-1],n=2*Math.max(2,Math.round(((L-2*E-gap)/(5.3*lw)+1)/2)),step=(L-2*E-gap)/(n-1),S=[];for(let i=0;i<n;i++)S.push(E+i*step,E+i*step+gap);
+ const at=t=>{let i=1;while(i<cum.length-1&&cum[i]<t)i++;const f=(t-cum[i-1])/(cum[i]-cum[i-1]),p=line[i-1],q=line[i];return[p[0]+f*(q[0]-p[0]),p[1]+f*(q[1]-p[1])]},lace=S.map(t=>H_(...at(t),'lace'));
+ const F=Math.floor(H*s.flapC/100),rise=R(D+1.5*s.ts),Y0=F+rise,slotY=F-26,tabY=slotY-34,fx=12,fa=a-fx,tw=Math.min(28,s.ring-20),wrap=Math.PI*(2.5+s.ts/2),tl=R(89+wrap);
+ const slot=(cx,cy,w,h)=>outline(box(w,h,...Array(4).fill(Math.min(w,h)/2-.01))).map(q=>q[0]=='A'?['A',q[1],q[2],q[3]+cx-w/2,q[4]+cy-h/2]:[q[0],q[1]+cx-w/2,q[2]+cy-h/2]);
+ const riv=(cx,y)=>[7,21].flatMap(d=>[H_(cx-7,y+d,'riv'),H_(cx+7,y+d,'riv')]),low=dy=>[...U].reverse().map(q=>({x:q.x,y:q.y+dy}));
+ add('Front',W,H,[{x:0,y:0,r:3},{x:W,y:0,r:3},...low(0)],[...lace,...riv(a,tabY)],{ly:H*.65,marks:[[a,H-E-9,a,H-E-3]]});
+ const arc=[];for(let i=0;i<=M;i++){const t=Math.PI*i/M;arc.push({x:a-fa*Math.cos(t),y:F-F*Math.sin(t)})}
+ add('Back and flap',W,H+Y0,[{x:0,y:Y0,r:3},{x:fx,y:Y0,r:6},...arc,{x:W-fx,y:Y0,r:6},{x:W,y:Y0,r:3},...low(Y0)],lace.map(h=>({...h,y:R(h.y+Y0)})),{ly:Y0+H*.4,split:1,cuts:[slot(a,F-slotY,s.ring+4,6)],marks:[[fx,Y0,W-fx,Y0],[a,H+Y0-E-9,a,H+Y0-E-3]]});
+ const sl=s.strapW+2,fits=(D-sl)/2>=E+lw/2+2;
+ add('Side and base strip',L,D,box(L,D),S.flatMap(x=>[H_(x,E,'lace'),H_(x,D-E,'lace')]),{lx:L/2,ly:D/2,split:1,cuts:[45,70,L-70,L-45].map(x=>slot(x,D/2,4,sl))});
+ add('Ring tab',tw,tl,box(tw,tl,3,3,3,3),[...riv(tw/2,0),...riv(tw/2,tl-28)],{vert:1});
+ const rr=Math.min(6,s.strapW/2-.5);for(const _ of[0,1])add('Strap end',s.strapW,150,box(s.strapW,150,rr,rr,0,0),[8,28,100,120].map(y=>H_(s.strapW/2,y,'riv')),{vert:1,tpl:1});
+ const ll=Math.ceil((L*1.55+150)/50)*50;strips.push(['Shoulder strap',s.strapL,s.strapW,1],['Lace',ll,lw,2]);
+ say(fits,fits?`Strap goes down inside the bag, out through the top slot and back in through the lower one, then rivets to itself. Thread it before you punch the second pair of holes`:`The strap is too wide for this depth. Make the bag at least ${Math.ceil(sl+2*(E+lw/2+2))} mm deep or the strap narrower`);
+ const ok=tabY>=12&&slotY+10+s.ring<=H-15;say(ok,ok?`Flap comes ${F} mm down the front. The ring turns sideways to go through the ${s.ring+4} mm slot`:tabY<12?'The flap is too short for the ring. Make it cover more of the front':'The ring hangs too low. Make the flap shorter, the bag taller or the ring smaller');
+ say(b*b/a>E+10&&a*a/b>E+10,b*b/a>E+10&&a*a/b>E+10?`${2*n} lace holes down each seam, in pairs, the same on the front, back and side strip`:'The curve is too tight to lace round. Make the bag taller or less wide');
+ say(true,`Lace holes are drawn as ${s.hole} mm pilot marks. Punch them at ${lw} mm`);
+ say(true,'The edge of the side strip sits over the turned-in edge of the front and back, so the lace shows on the strip. Use fairly soft leather, as stiff veg tan will not turn in round the curve');
+ say(true,'Lace the side strip from the marks at the bottom centre up each side');
+ const e=E+2,fw=R(W-2*e),fh=R(H-e);
+ return finish(pieces,[],checks,s,{P:W,H,TW:W,LW:W,off0:0,closed:[fw,fh,D],seam:0,laceL:2*ll,lineL:L,strips,draw:dims=>{
+  const P=(k,j)=>`M${R(a-a*k)} 0`+U.map(q=>`L${R(a+(q.x-a)*k)} ${R(q.y*j)}`).join('')+`L${R(a+a*k)} 0Z`,up=Math.min(H*.7,W*.6),sp=`M16 6C${R(W*.08)} ${R(-up*1.3)} ${R(W*.92)} ${R(-up*1.3)} ${W-16} 6`,k=(a-e/2)/(a-E),j=(H-e/2)/(H-E);let ls='';for(let i=0;i<lace.length;i+=2){const f=h=>`${R(a+(h.x-a)*k)} ${R(h.y*j)}`;ls+=`M${f(lace[i])}L${f(lace[i+1])}`}
+  const fl=`M${fx} 0`+arc.map(q=>`L${R(q.x)} ${R(F-q.y)}`).join('')+'Z',rc=slotY+10+s.ring/2,x=`<path d="${sp}" fill="none" stroke="#3b1c0b" stroke-width="11"/><path d="${sp}" fill="none" stroke="#8a4d27" stroke-width="9.6"/><path d="${P(1,1)}" fill="#7d4322" stroke="#3b1c0b" stroke-width=".8"/><path d="${P(1-e/a,1-e/H)}" fill="#b9773f" stroke="#3b1c0b" stroke-width=".8"/><path d="${ls}" fill="none" stroke="#e8c08a" stroke-width="${R(lw*.9)}" stroke-linecap="round"/><path d="${fl}" fill="#a9652f" stroke="#3b1c0b" stroke-width=".9"/><rect x="${R(a-s.ring/2-2)}" y="${slotY-3}" width="${s.ring+4}" height="6" rx="3" fill="#2b1509"/><circle cx="${a}" cy="${R(rc)}" r="${R(s.ring/2-2.5)}" fill="none" stroke="#6b665a" stroke-width="6"/><circle cx="${a}" cy="${R(rc)}" r="${R(s.ring/2-2.5)}" fill="none" stroke="#d9d4c5" stroke-width="4.8"/><rect x="${R(a-tw/2)}" y="${slotY-1}" width="${tw}" height="15" fill="#b9773f" stroke="#3b1c0b" stroke-width=".7"/>`;
+  return miniFrame(W,H+up,0,-up,`${fw} mm wide, ${R(D)} mm deep`,`${fh} mm`,x,dims,'Finished half-moon bag')}})}
 // ---- hanging wash roll: three flat pockets on a long back
 function buildRoll(s){
  const o=s.off,p=s.pitch,pieces=[],checks=[],say=(ok,t)=>checks.push([ok,t]),H_=(x,y,d)=>({x:R(x),y:R(y),d}),add=(name,w,h,v,holes,extra)=>pieces.push({name,w:R(w),h:R(h),c:outline(v),holes,marks:[],ly:9,...extra});
@@ -772,8 +804,8 @@ const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="
 <section id="s-num"><h2>Card pockets on each side</h2><div class="nums" id="nums"></div><p id="tot"></p></section>
 <section id="s-size"><h2>Size</h2><div id="g3"></div></section>
 <section id="s-lay"><h2 id="t-lay">Pocket layout</h2><div class="pick" id="lays"></div><div id="g0"></div></section>
-<section><h2>Stitch spacing</h2><div class="nums" id="q-pitch"></div><div id="g1"></div></section>
-<section><h2>Stitch line offset from edge</h2><div class="nums" id="q-off"></div><div id="g2"></div></section>
+<section id="s-pitch"><h2>Stitch spacing</h2><div class="nums" id="q-pitch"></div><div id="g1"></div></section>
+<section id="s-off"><h2>Stitch line offset from edge</h2><div class="nums" id="q-off"></div><div id="g2"></div></section>
 <button class="go" id="make">Make my template</button>
 <details><summary>Fine tuning: sizes, leather, fold and laser bed</summary><div id="groups"></div></details>
 </div>
@@ -788,7 +820,7 @@ for(const t of['input','keydown'])root.addEventListener(t,e=>{if(e.key!=='Escape
 const $=i=>root.getElementById(i),fresh=id=>({preset:id,...BASE,...PRESETS.find(p=>p[0]==id)[2]});
 let s=fresh('bifold'),v='in',sheet=0,hist=[],m;
 const esc=t=>String(t).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
-const fold=()=>s.kind=='fold',cardy=()=>s.kind!='passport'&&s.kind!='bag'&&s.kind!='dopp'&&s.kind!='pen'&&s.kind!='mini'&&s.kind!='bucket'&&s.kind!='roll'&&!small(),small=()=>['eye','tool','badge'].includes(s.kind),eye=()=>s.kind=='eye',ecase=()=>eye()&&s.form=='case',tool=()=>s.kind=='tool',one=()=>tool()&&s.form=='single',side=()=>tool()&&s.form=='side',edc=()=>tool()&&s.form=='edc',badge=()=>s.kind=='badge',bucket=()=>s.kind=='bucket',wroll=()=>s.kind=='roll',mini=()=>s.kind=='mini',truck=()=>mini()&&s.form=='truck',pass=()=>s.kind=='passport',slant=()=>s.form=='slant',stepd=()=>s.kind=='step',pen=()=>s.kind=='pen',bag=()=>s.kind=='bag'||s.kind=='dopp'||pen()||bucket()||wroll()||small(),tote=()=>s.kind=='bag',dopp=()=>s.kind=='dopp',nb=()=>!bag(),catOf=id=>PRESETS.find(p=>p[0]==id)[4];
+const fold=()=>s.kind=='fold',cardy=()=>s.kind!='passport'&&s.kind!='bag'&&s.kind!='dopp'&&s.kind!='pen'&&s.kind!='mini'&&s.kind!='bucket'&&s.kind!='roll'&&!laced()&&!small(),laced=()=>s.kind=='lace',small=()=>['eye','tool','badge'].includes(s.kind),eye=()=>s.kind=='eye',ecase=()=>eye()&&s.form=='case',tool=()=>s.kind=='tool',one=()=>tool()&&s.form=='single',side=()=>tool()&&s.form=='side',edc=()=>tool()&&s.form=='edc',badge=()=>s.kind=='badge',bucket=()=>s.kind=='bucket',wroll=()=>s.kind=='roll',mini=()=>s.kind=='mini',truck=()=>mini()&&s.form=='truck',pass=()=>s.kind=='passport',slant=()=>s.form=='slant',stepd=()=>s.kind=='step',pen=()=>s.kind=='pen',bag=()=>s.kind=='bag'||s.kind=='dopp'||pen()||bucket()||wroll()||laced()||small(),tote=()=>s.kind=='bag',dopp=()=>s.kind=='dopp',nb=()=>!bag(),catOf=id=>PRESETS.find(p=>p[0]==id)[4];
 let tab='start',mem={};
 const F=[
 [0,[
@@ -804,6 +836,7 @@ const F=[
  ['ipk','Inside pocket','sewn to the back',0,0,0,()=>(tote()&&(s.bh>=100||s.ipk))||(dopp()&&s.form!='corner'&&(s.bd>=100||s.ipk))],['opk','Outside pocket','sewn to the front',0,0,0,()=>tote()&&!(s.zip&&s.cslots>0)&&(s.bh>=100||s.opk)]]],
 [3,[['pens','Number of pens','',1,12,1,()=>pen()&&s.form!='pot'],['toolL','Item length','mm, closed or folded',50,250,1,tool],['toolW','Item width','mm',10,90,.5,tool],['toolT','Item thickness','mm',5,50,.5,tool],['torchD','Torch thickness','mm at its widest',10,40,.5,edc],['beltW','Belt width','mm',20,60,1,()=>side()||(tool()&&s.fix=='loop')],['clipS','Clip rivets apart','mm, often 13, 19, 22 or 25',8,60,.5,()=>tool()&&!side()&&s.fix=='clip'],['penD','Pen thickness','mm at its widest, cap and clip included',6,30,.5,()=>(pen()&&s.form!='pot')||edc()],['penL','Pen length','mm',80,220,1,pen],['potS','Pot width','mm, rounds so the stitches fit',50,150,1,()=>pen()&&s.form=='pot'],['potH','Pot height','mm, rounds so the stitches fit',50,180,1,()=>pen()&&s.form=='pot'],
  ['bw','Width','mm',60,600,1,()=>bag()&&!pen()&&!bucket()&&!tool()&&!badge()],['bh','Height','mm, rounds so the stitches fit',60,600,1,()=>bag()&&!pen()&&s.form!='barrel'&&!tool()&&!badge()],['bd','Depth','mm, or how wide across if it is round',10,250,1,()=>bag()&&!pen()&&!s.zip&&!wroll()&&(!small()||ecase())],
+ ['ring','Ring size','mm across the outside',35,70,1,()=>laced()],['lace','Lace width','mm, sets the lace holes and their spacing',3,8,.5,()=>laced()],
  ['itemW','Passport or document width','mm',60,160,.5,pass],['itemH','Passport or document height','mm',90,260,.5,pass]]],
 [1,[['pitch','Or type your own','mm',2.5,8,.01]]],
 [2,[['off','Or type your own','mm',2,6,.1]]],
@@ -819,7 +852,7 @@ const F=[
  ['step','Step between pockets','mm, rounds to stitch spacing',5,25,1,()=>cardy()||mini()||(badge()&&s.pk>1)],['expose','Card showing','mm above its pocket',5,30,1,()=>(cardy()&&!stepd())||truck()||(badge()&&s.pk>0)],
  ['idB','Leather round ID window','mm',6,16,.5,()=>(cardy()&&s.id>=0)||badge()],['sleeve','Sleeve width','mm',30,85,1,()=>pass()],
  ['ease','Room for the item','mm wider than the item',0,15,.5,()=>nb()||badge()],['top','Space above top card','mm',0,20,1,()=>cardy()&&!longish()&&!s.clip&&!stepd()]]],
-['Flap and straps',[['br','Corner radius','mm',6,80,1,()=>tote()||s.form=='wrap'],['flapC','Flap covers','% of the front',20,95,1,()=>(tote()&&s.flap)||ecase()],['strapW','Strap or handle width','mm',5,50,1,()=>(tote()&&s.strap!='none')||(dopp()&&s.hdl&&s.form!='corner')||(pen()&&s.form=='roll')||bucket()||wroll()||badge()],['strapL','Strap or handle length','mm',200,1600,10,()=>(tote()&&s.strap!='none')||(pen()&&s.form=='roll')||bucket()||wroll()||badge()]]],
+['Flap and straps',[['br','Corner radius','mm',6,80,1,()=>tote()||s.form=='wrap'],['flapC','Flap covers','% of the front',20,95,1,()=>(tote()&&s.flap)||ecase()||laced()],['strapW','Strap or handle width','mm',5,50,1,()=>(tote()&&s.strap!='none')||(dopp()&&s.hdl&&s.form!='corner')||(pen()&&s.form=='roll')||bucket()||wroll()||laced()||badge()],['strapL','Strap or handle length','mm',200,1600,10,()=>(tote()&&s.strap!='none')||(pen()&&s.form=='roll')||bucket()||wroll()||laced()||badge()]]],
 ['Holes and corners',[['hole','Stitch hole','mm across',.3,2,.1],['r','Corner radius','mm',0,8,.5,()=>nb()&&!stepd()],['barL','Clip bar length','mm, end to end',55,90,.5,()=>fold()&&s.clip],['grom','Eyelet hole','mm, 0 for none on a wallet',0,14,.5,()=>truck()||bucket()||wroll()||badge()],['popper','Popper hole','mm, about 3 for Line 20, 4 for Line 24',1,12,.1,()=>mini()||ecase()||(one()&&s.flap)||((tote()||(pen()&&s.form=='sleeve'))&&s.flap&&s.close)||(fold()&&(s.coin||s.cin>=0))]]],
 ['Leather and fold',[
  ['ts','Outer thickness','mm',.6,3,.1,()=>s.kind=='bag'?s.flap:s.kind!='holder'&&!dopp()&&!bucket()&&!wroll()&&!badge()&&!(eye()&&!ecase())],['tl','Lining thickness','mm',.4,2.5,.1,()=>cardy()||truck()],['tp','Pocket thickness','mm, after skiving',.4,2.5,.1,nb],
@@ -850,7 +883,7 @@ function paint(keep){const cat=catOf(s.preset),st=tab=='start';if(!st)tab=cat;
  for(const[k,,,,,,on]of flat){const e=$('f-'+k);e.closest('label').hidden=!!on&&!on();if(k!==keep)e.type=='checkbox'?e.checked=s[k]:e.value=s[k]}
  const on=(q,f)=>root.querySelectorAll(q).forEach(b=>b.setAttribute('aria-pressed',f(b)));
  on('[data-p]',b=>b.dataset.p==s.preset);on('[data-q]',b=>+b.dataset.x==s[b.dataset.q]);
- $('s-num').hidden=$('tot').hidden=$('lays').hidden=!cardy();$('s-size').hidden=cardy()||mini()||badge();$('s-lay').hidden=!cardy()&&[...root.querySelectorAll('#g0 .f')].every(x=>x.hidden);root.querySelectorAll('.grp').forEach(g=>g.hidden=[...g.querySelectorAll('.f')].every(x=>x.hidden));
+ $('s-num').hidden=$('tot').hidden=$('lays').hidden=!cardy();$('s-pitch').hidden=$('s-off').hidden=laced();$('s-size').hidden=cardy()||mini()||badge();$('s-lay').hidden=!cardy()&&[...root.querySelectorAll('#g0 .f')].every(x=>x.hidden);root.querySelectorAll('.grp').forEach(g=>g.hidden=[...g.querySelectorAll('.f')].every(x=>x.hidden));
  root.querySelector('[data-v=in]').textContent=bag()||(mini()&&!truck())?'Finished':'Inside';
  if(cardy()){const nk=s.preset+s.n+'/'+max();if($('nums').dataset.k!=nk){$('nums').dataset.k=nk;$('nums').innerHTML=Array.from({length:max()},(_,i)=>`<button data-n="${i+1}">${i+1}</button>`).join('')}
   const same=s.ks.every(q=>q==s.ks[0]),k=Math.max(...s.ks);on('[data-n]',b=>same&&+b.dataset.n==k);
@@ -862,7 +895,7 @@ function paint(keep){const cat=catOf(s.preset),st=tab=='start';if(!st)tab=cat;
  $('draw').innerHTML=v=='cut'?(m.sheets.length?sheetSVG(m.sheets[sheet],s,true):''):view(m,s,v);
  $('sheets').hidden=v!='cut'||m.sheets.length<2;$('sheets').innerHTML=m.sheets.map((_,i)=>`<button data-s="${i}" aria-pressed="${i==sheet}">Sheet ${i+1}</button>`).join('');
  $('save').textContent=m.sheets.length>1?`Download sheet ${sheet+1} of ${m.sheets.length}`:'Download SVG';$('save').disabled=!m.sheets.length;
- $('facts').innerHTML=[[bag()?'Finished size':'Closed size',(bag()?m.closed.filter(x=>x):m.closed.slice(0,2)).map(Math.round).join(' × ')+' mm'],[pass()?'Thickness, empty':'Thickness with cards',!cardy()&&!mini()&&!pass()?'':`about ${Math.round(m.closed[2])} mm`],['Leather pieces',m.total],['Leather, before waste',`${(m.area/92903).toFixed(2)} sq ft`],['Thread, saddle stitch',`about ${(Math.ceil(m.seam*4/100)/10).toFixed(1)} m`]].filter(a=>a[1]!=='').map(a=>`<div><dt>${a[0]}</dt><dd>${a[1]}</dd></div>`).join('');
+ $('facts').innerHTML=[[bag()?'Finished size':'Closed size',(bag()?m.closed.filter(x=>x):m.closed.slice(0,2)).map(Math.round).join(' × ')+' mm'],[pass()?'Thickness, empty':'Thickness with cards',!cardy()&&!mini()&&!pass()?'':`about ${Math.round(m.closed[2])} mm`],['Leather pieces',m.total],['Leather, before waste',`${(m.area/92903).toFixed(2)} sq ft`],m.laceL?[`Lace, ${s.lace} mm wide`,`about ${(m.laceL/1000).toFixed(1)} m`]:['Thread, saddle stitch',`about ${(Math.ceil(m.seam*4/100)/10).toFixed(1)} m`]].filter(a=>a[1]!=='').map(a=>`<div><dt>${a[0]}</dt><dd>${a[1]}</dd></div>`).join('');
  $('checks').innerHTML=[...m.checks].sort((a,b)=>a[0]-b[0]).map(c=>`<li class="${c[0]?'':'bad'}">${c[0]?'':'Fix: '}${esc(c[1])}</li>`).join('');
  $('list').innerHTML=(m.strips||[]).map(q=>`<tr><td>${q[0]}</td><td>${q[1]} × ${q[2]}</td><td>${q[3]}, cut with a strap cutter, no template</td></tr>`).join('')+m.uniq.map(q=>`<tr><td>${q.label}</td><td>${q.w} × ${q.h}</td><td>${q.tpl?`marks ${q.qty} strap ends, not a separate piece`:q.qty}${q.clear?', clear plastic':''}${q.flip?` (${q.flip} with the template flipped)`:''}</td></tr>`).join('');
  $('undo').disabled=!hist.length;marked();if(!st)mem[cat]={...s};try{localStorage.setItem('lwTemplates.last',JSON.stringify(s));localStorage.setItem('lwTemplates.each',JSON.stringify(mem))}catch{}}
@@ -872,7 +905,7 @@ const valid=o=>{let id=OLD[o?.preset]||o?.preset;if(!PRESETS.some(p=>p[0]==id))i
  for(const k in BASE)if(k!='ks'&&typeof o?.[k]==typeof BASE[k])t[k]=o[k];t.n=d.length;t.kind=fresh(id).kind;t.form=fresh(id).form;t.clip=fresh(id).clip;t.zipr=fresh(id).zipr;if(t.clip)t.back='lined';if(t.zipr)t.coin=false;if(!(t.note in NOTES))t.note='none';if(t.back!='lined')t.back='cash';
  for(const[k,,u,a,b]of flat)if(typeof BASE[k]=='number'&&typeof u!='object')t[k]=Math.min(b,Math.max(a,t[k]||a));
  let q=Array.isArray(o?.ks)?o.ks:o?.k?d.map(()=>o.k):d;q=d.map((_,i)=>Math.min(mx,Math.max(0,Math.round(q[i])||0)));if(!['none','cross','handles'].includes(t.strap))t.strap='none';if(!['curve','point'].includes(t.flapS))t.flapS='curve';if(!['loop','clip','none'].includes(t.fix))t.fix='loop';t.soft=fresh(id).soft;t.pport=fresh(id).pport;if(t.pport){t.hid=true;t.port=false}t.cslots=Math.min(3,Math.max(0,Math.round(t.cslots)||0));t.pens=Math.round(t.pens);t.pk=Math.min(3,Math.max(0,Math.round(t.pk)||0));if(t.kind=='bag'){if(t.zip)t.flap=false,t.strap='none'}t.ks=mx&&!q.some(x=>x)?d:mx?q:d;t.id=mx&&id!='stepped'&&id!='long'&&id!='lpurse'&&Number.isInteger(t.id)&&t.id>=0&&t.id<d.length?t.id:-1;if(id=='bfold'&&t.id<0)t.id=1;t.cin=t.id<0&&d.length==2&&COINS.includes(id)&&(t.cin===0||t.cin===1)?t.cin:-1;if(t.id>=0&&!t.ks.some((x,j)=>x&&j!=t.id))t.id=-1;return t};
-const pick=id=>{push();const o=s,same=catOf(o.preset)==catOf(id)&&(o.kind=='bag')==(PRESETS.find(p=>p[0]==id)[2].kind=='bag');s=fresh(id);for(const k of same&&!('pitch' in PRESETS.find(p=>p[0]==id)[2])?KEEP:['bedW','bedH','all'])if(k!='ts'||(o.form=='pot')==(s.form=='pot'))s[k]=o[k]; // the pot needs its own thicker leather
+const pick=id=>{push();const o=s,same=catOf(o.preset)==catOf(id)&&(o.kind=='bag')==(PRESETS.find(p=>p[0]==id)[2].kind=='bag')&&o.kind!='lace'&&PRESETS.find(p=>p[0]==id)[2].kind!='lace';s=fresh(id);for(const k of same&&!('pitch' in PRESETS.find(p=>p[0]==id)[2])?KEEP:['bedW','bedH','all'])if(k!='ts'||(o.form=='pot')==(s.form=='pot'))s[k]=o[k]; // the pot needs its own thicker leather
  sheet=0;v='in';tab=catOf(id);say('');paint()};
 const KEEP=['pitch','off','hole','ts','tl','tp','bedW','bedH','all','popper'];
 $('ctl').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const D=b.dataset;
