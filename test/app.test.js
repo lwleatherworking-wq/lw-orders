@@ -60,3 +60,8 @@ test("the widget's list: running order, new arrivals in, sent and dismissed ones
   assert.deepEqual(r.orders[2], { id: "a", key: "1", num: "#1", status: "new", due: "2026-12-20", who: "Al", qty: 2, what: "Belt", size: "Small", more: 1, total: 35.5, pic: "https://cdn.shopify.com/w.webp?v=1" }); assert.equal(r.orders[6].due, "2026-12-22"); assert.equal(r.orders[6].total, 42); assert.equal(r.orders[6].pic, "https://cdn.shopify.com/c.webp");
   down = true; r = await look(); assert.equal(r.live, false); assert.deepEqual(r.orders.map(o => o.id), ["hand", "b", "a", "sent", "enq", "hold", "old"]); });
 test("using the app renews the sign-in", async () => { const c = async days => new Request(O, { headers: { cookie: (await makeCookie(env(), Date.now() - days * 864e5)).split(";")[0] } }); assert.equal(stale(await c(5)), false); assert.equal(stale(await c(40)), true); });
+
+test("every script on the page is served, and fetched afresh with each version", async () => {
+  const page = readFileSync(new URL("../public/app.html", import.meta.url), "utf8"), names = [...page.matchAll(/<script src="\/(\w+)\.js"/g)].map(m => m[1]), src = readFileSync(new URL("../src/index.js", import.meta.url), "utf8");
+  assert.ok(names.includes("marks")); const parts = /PARTS = (\[.*?\])/.exec(src)[1], list = /"\\\/\((.*?)\)\\\.js"/.exec(src)?.[1] ?? /\(src\|href\)="\\\/\(([\w|]+)\)/.exec(src)[1];
+  for (const n of names) { assert.ok(parts.includes(`"${n}.js"`), n); assert.ok(list.split("|").includes(n), n); assert.ok(src.includes(`${n}\\.js`), n); } });

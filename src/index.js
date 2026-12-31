@@ -172,7 +172,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|mail|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
+      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|marks|mail|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path === "/google/start") return hasKeys(env) ? go(await driveStart(env, url.origin)) : html(page("Google Drive", "<h1>Google Drive isn't set up yet</h1><p>It needs a one-off setup first.</p>"), 404);
       if (path.startsWith("/api/")) {
