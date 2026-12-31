@@ -25,7 +25,7 @@ test("only real templates are kept, and only when signed in", async () => { cons
 test("backups hold the templates too", async () => { const { go } = await start(); await go("/api/docs/o_a", "PUT", { body: { id: "a" } }); await go("/api/designs/tabc1234", "PUT", { name: "Belt pouch", s: { preset: "tknife" } });
   const id = (await go("/api/backups", "POST")).j.id, b = (await go("/api/backups/" + id)).j; assert.deepEqual(b.orders, [{ id: "a" }]); assert.equal(b.designs[0].name, "Belt pouch"); assert.deepEqual(b.designs[0].s, { preset: "tknife" }); });
 test("every design draws cleanly, with its holes on the leather and its sheets on the bed", () => {
-  assert.equal(A.PRESETS.length, 52);
+  assert.equal(A.PRESETS.length, 55);
   for (const [id, , o] of A.PRESETS) { const s = { ...A.BASE, ...o }, m = A.build(s); assert.deepEqual(m.checks.filter(c => !c[0]), [], id); assert.ok(m.sheets.length && !m.sheets.bad.length, id);
     for (const q of m.uniq) { const p = A.flatPts(q.c); for (const h of q.holes) assert.ok(A.inside(p, h.x, h.y), `${id} ${q.label}`); }
     const svg = m.sheets.map(x => A.sheetSVG(x, s, false)).join(""); assert.match(svg, /width="300mm" height="400mm"/); assert.doesNotMatch(svg + A.view(m, s, "in"), /NaN|undefined/); } });
@@ -72,4 +72,14 @@ test("zip lengths, the trifold's closed width and stepped cards", () => {
   for (const [id, name, base, n] of [["zipcard", "Card slot", "Front", 3], ["bcard", "Card pocket", "Back", 2]]) { const m = B(id), b = m.pieces.find(q => q.name === base), L = m.pieces.filter(q => q.name === name); assert.equal(L.length, n); assert.ok(says(m, /Each card sits 10 mm above/));
     L.forEach((q, i) => { const y0 = b.h - (n - 1 - i) * 10 - q.h; for (const h of q.holes) assert.ok(b.holes.some(k => Math.hypot(k.x - h.x, k.y - h.y - y0) < .03), id + i); }); }
   assert.ok(says(B("zipcard", { bh: 75 }), /All the cards sit at the same height. Make it 88 mm/));
+});
+test("small goods draw cleanly at every size, and the key wrap's poppers meet", () => {
+  const G = (id, o) => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }), all = [];
+  for (const mkL of [90, 150, 250]) for (const mkW of [20, 35, 70]) for (const endS of ["point", "round", "square"]) for (const tas of [0, 5, 8]) all.push(["bmark", { mkL, mkW, endS, tas }]);
+  for (const tieL of [70, 100, 250]) for (const tieW of [12, 25, 60]) for (const tieF of ["stud", "pop"]) if (tieL > 70 || tieW < 60) all.push(["cable", { tieL, tieW, tieF }]);
+  for (const keyL of [45, 65, 100]) for (const keyW of [35, 45, 80]) for (const keyT of [6, 14, 30]) all.push(["keywrap", { keyL, keyW, keyT }]);
+  for (const [id, o] of all) { const m = G(id, o), at = id + JSON.stringify(o); assert.deepEqual(m.checks.filter(c => !c[0]), [], at); assert.ok(!m.sheets.bad.length, at);
+    for (const q of m.pieces) { const P = A.flatPts(q.c); for (const [x, y] of P) assert.ok(x > -.05 && y > -.05 && x < q.w + .05 && y < q.h + .05, at); for (const h of q.holes) assert.ok(A.inside(P, h.x, h.y), at); for (const c of q.cuts || []) for (const [x, y] of A.flatPts(c)) assert.ok(A.inside(P, x, y), at); } }
+  const k = G("keywrap"), w = k.pieces[0], p = w.holes.filter(h => h.d === "pop"); assert.deepEqual(p.slice(0, 2).map(h => h.x), p.slice(2).map(h => h.x));
+  assert.equal(25 - p[0].y, Math.round((w.h - p[2].y) * 100) / 100); assert.deepEqual([w.w, w.h], [88, 146.6]);
 });
