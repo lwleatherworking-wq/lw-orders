@@ -720,7 +720,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{text-align:left;p
 @media(max-width:760px){#tiles{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}#new{padding:14px}.tg{grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:8px}#mine .tile{padding:5px}#mine .tile svg{height:48px}#low{grid-template-columns:minmax(0,1fr)}h1{font-size:1.9rem}}`;
 const PAGE=`<div id="top"><header><h1>Templates</h1><div id="tools"><button id="undo" disabled>Undo</button><button id="reset" title="Start this style again">Reset</button></div></header>
 <nav id="tabs" aria-label="What to make"></nav></div>
-<section id="start"><slot name="marks"></slot><details id="lib" class="drop" open><summary><span><h3>Lwleatherworking Products</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
+<section id="start"><details id="lib" class="drop" open><summary><span><h3>Lwleatherworking Products</h3><small id="libn">Files you already cut from, linked to their SKUs</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><slot name="library"></slot></div></details>
 <div id="new"><div class="nh"><h3>Design a new template</h3><button id="again" hidden></button></div><div id="tiles"></div></div>
 <details id="saved" class="drop"><summary><span><h3>My templates</h3><small id="count">The ones you’ve saved</small></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></summary><div><p id="note">Connecting to your saved templates…</p><div id="mine"></div></div></details></section>
 <div id="design"><div id="ctl">
@@ -879,7 +879,7 @@ return{host,load,marked,show(x){push();s=valid(x);sheet=0;v='in';tab=catOf(s.pre
  info(x){const t=valid(x),d=build(t);return{sub:CATS.find(c=>c[0]==catOf(t.preset))[1]+' · '+d.closed.filter(q=>q).slice(0,2).map(Math.round).join(' × ')+' mm',pic:view(d,t,'in',0)}},libCount(k,miss){if(k!=null)$('libn').textContent=(k?k+' template'+(k==1?'':'s'):'Files you already cut from, linked to their SKUs')+(miss?' · '+miss+' product'+(miss==1?'':'s')+' missing one':'')},now:()=>tab=='start'?null:leather(s),from:x=>leather(valid(x)),label(x){$('quote').textContent=x?'Add to '+x:'Add to a quote'},back(){if(tab=='start'){if(!sel)return false;sel='';list();return true}tab='start';paint();window.scrollTo(0,0);return true}};
 }
 let it=null;
-const up=()=>{if(!it){it=make();it.host.append(lwMarks.el,lwLib.el)}return it};
-window.lwTemplates={ready(){up()},open(){this.ready();lwMarks.paint();it.load();lwLib.panel();lwLib.load();lwLib.shop();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
+const up=()=>{if(!it){it=make();it.host.append(lwLib.el)}return it};
+window.lwTemplates={ready(){up()},open(){this.ready();it.load();lwLib.panel();lwLib.load();lwLib.shop();return it.host},get host(){return it&&it.host},back:()=>!!it&&it.back(),
  info:x=>up().info(x),show:x=>it&&it.show(x),marked:()=>it&&it.marked(),now:()=>it&&it.now(),from:s=>up().from(s),label:x=>{up().label(x)},libCount:(k,m)=>it&&it.libCount(k,m)};
 })();
