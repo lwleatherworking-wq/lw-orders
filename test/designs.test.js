@@ -51,5 +51,5 @@ test("the stepped bifold's layers line up, whatever the stitching", () => {
     for (const h of out.holes) assert.ok(near([h.x > m.TW / 2 ? h.x - d : h.x, h.y], L), at);
     for (const q of m.pieces) { const p = A.flatPts(q.c); for (const h of q.holes) { assert.ok(A.inside(p, h.x, h.y), at + q.name); assert.ok(p.every((a, i) => { const b = p[(i + 1) % p.length], vx = b[0] - a[0], vy = b[1] - a[1], t = Math.max(0, Math.min(1, ((h.x - a[0]) * vx + (h.y - a[1]) * vy) / (vx * vx + vy * vy))); return Math.hypot(h.x - a[0] - t * vx, h.y - a[1] - t * vy) > 1.45; }), at + q.name); } }
   }
-  const m = A.build(base); assert.deepEqual(m.uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Outer", 226.28, 93.28, 94], ["Lining", 223.28, 93.28, 140], ["Backing piece", 101.64, 93.28, 110], ["T pocket", 101.64, 49.64, 19], ["Front pocket", 101.64, 49.64, 43]]);
+  const m = A.build(base); assert.deepEqual(m.uniq.map(q => [q.name, q.w, q.h, q.holes.length]), [["Outer", 227.74, 93.73, 76], ["Lining", 224.74, 93.73, 114], ["Backing piece", 102.37, 93.73, 89], ["T pocket", 102.37, 47.37, 15], ["Front pocket", 102.37, 47.37, 34]]);
 });

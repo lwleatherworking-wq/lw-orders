@@ -15,7 +15,7 @@ const PRESETS=[ // id, name, settings, most pockets on one panel
 ['holder','Card holder',{kind:'holder',ks:[2,2],note:'none',notch:true},4,'wallet'],
 ['long','Long wallet',{ks:[4,4],upright:true,note:'£50',minH:180},8,'wallet'],
 ['slim','Slim bifold',{ks:[2,2],ts:1.2,tl:.8,tp:.8},5,'wallet'],
-['stepped','Stepped bifold',{kind:'step',hid:true,pitch:4,off:3,hole:1.2,step:12,ease:10,ts:1.2,tl:1,tp:1},4,'wallet'],
+['stepped','Stepped bifold',{kind:'step',hid:true,pitch:5,off:3,hole:1.2,step:10,ease:10,ts:1.2,tl:1,tp:1},4,'wallet'],
 ['clip','Money clip bifold',{ks:[2,2],back:'lined',note:'none',clip:true},4,'wallet'],
 ['snapcard','Snap card wallet',{kind:'mini',form:'flap',note:'none',pk:1,pkb:true,step:12},0,'wallet'],
 ['ziparound','Zip-around wallet',{zipr:true,cin:1,drop:0,top:0},5,'wallet'],
