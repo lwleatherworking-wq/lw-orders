@@ -95,3 +95,14 @@ test("watch straps: layers and folds line up at every size", () => {
   // within 4 mm of a published 20/18 strap: 132.6 and 127.1 mm cut, keepers 56.9 and 59.9
   const m = G("wclassic"), w = n => m.pieces.find(x => x.name === n).w; for (const [n, v] of [["Long side", 132.6], ["Buckle side", 127.1], ["Fixed keeper", 56.9], ["Free keeper", 59.9]]) assert.ok(Math.abs(w(n) - v) < 4, n + w(n));
 });
+test("every picture is finished, and its parts only refer to themselves", () => {
+  for (const p of A.PRESETS) for (const side of ["in", "out", "beh"]) for (const big of [0, 1]) { const s = { ...A.BASE, ...p[2] }, v = A.view(A.build(s), s, side, big), ids = [...v.matchAll(/ id="([^"]+)"/g)].map(m => m[1]);
+    assert.doesNotMatch(v, /NaN|undefined|Infinity/, p[0]); assert.equal(new Set(ids).size, ids.length, p[0]); for (const m of v.matchAll(/url\(#([^)]+)\)/g)) assert.ok(ids.includes(m[1]), p[0] + m[1]); assert.equal((v.match(/<g[ >]/g) || []).length, (v.match(/<\/g>/g) || []).length, p[0]); }
+});
+test("the measurements on a picture are the real ones, and follow the sizes you set", () => {
+  const said = (id, o = {}) => { const s = { ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }, m = A.build(s); return [m, [...A.view(m, s, "in").matchAll(/<text[^>]*>([^<]*)</g)].map(x => x[1])]; }, mm = v => Math.round(v * 2) / 2 + " mm";
+  for (const o of [{}, { ease: 14 }]) { const [m, t] = said("bifold", o); for (const v of [m.TW, m.H, m.closed[0]]) assert.ok(t.includes(mm(v)), mm(v)); }
+  for (const o of [{}, { bw: 300, bd: 70 }]) { const [m, t] = said("satchel", o); for (const v of [...m.closed, m.bag.F]) assert.ok(t.includes(mm(v)), mm(v)); }
+  const [, w] = said("wclassic", { wsz: "L" }); for (const v of ["120 mm", "80 mm", "20 mm"]) assert.ok(w.includes(v), v);
+  for (const p of A.PRESETS) assert.ok(said(p[0])[1].some(t => / mm/.test(t)), p[0]);
+});
