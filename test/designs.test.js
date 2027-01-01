@@ -11,7 +11,7 @@ const d1 = schema => { const db = new DatabaseSync(":memory:"); schema.forEach(q
 const O = "https://lw.test";
 const start = async () => { const e = { DB: d1(SCHEMA), FILES: d1([]), APP_PASSCODE: "a long test passcode", SHOPIFY_CLIENT_ID: "i", SHOPIFY_CLIENT_SECRET: "s" }, cookie = (await makeCookie(e)).split(";")[0];
   return { e, go: async (p, method = "GET", body) => { const r = await worker.fetch(new Request(O + p, { method, headers: { cookie, origin: O }, body: body && JSON.stringify(body) }), e); return { status: r.status, j: await r.json() }; } }; };
-const src = readFileSync(new URL("../public/templates.js", import.meta.url), "utf8"), A = new Function(src.split("/*CORE*/")[1].split("/*END*/")[0] + ";return{BASE,PRESETS,CATS,build,flatPts,inside,sheetSVG,view}")();
+const src = readFileSync(new URL("../public/templates.js", import.meta.url), "utf8"), A = new Function(src.split("/*CORE*/")[1].split("/*END*/")[0] + ";return{BASE,PRESETS,CATS,build,flatPts,segD,inside,sheetSVG,view}")();
 
 test("templates save, list, change and delete, and never mix with orders", async () => { const { go } = await start(), s = { preset: "bifold", ks: [3, 3] };
   assert.deepEqual((await go("/api/designs")).j.designs, []);
@@ -25,7 +25,7 @@ test("only real templates are kept, and only when signed in", async () => { cons
 test("backups hold the templates too", async () => { const { go } = await start(); await go("/api/docs/o_a", "PUT", { body: { id: "a" } }); await go("/api/designs/tabc1234", "PUT", { name: "Belt pouch", s: { preset: "tknife" } });
   const id = (await go("/api/backups", "POST")).j.id, b = (await go("/api/backups/" + id)).j; assert.deepEqual(b.orders, [{ id: "a" }]); assert.equal(b.designs[0].name, "Belt pouch"); assert.deepEqual(b.designs[0].s, { preset: "tknife" }); });
 test("every design draws cleanly, with its holes on the leather and its sheets on the bed", () => {
-  assert.equal(A.PRESETS.length, 55);
+  assert.equal(A.PRESETS.length, 61);
   for (const [id, , o] of A.PRESETS) { const s = { ...A.BASE, ...o }, m = A.build(s); assert.deepEqual(m.checks.filter(c => !c[0]), [], id); assert.ok(m.sheets.length && !m.sheets.bad.length, id);
     for (const q of m.uniq) { const p = A.flatPts(q.c); for (const h of q.holes) assert.ok(A.inside(p, h.x, h.y), `${id} ${q.label}`); }
     const svg = m.sheets.map(x => A.sheetSVG(x, s, false)).join(""); assert.match(svg, /width="300mm" height="400mm"/); assert.doesNotMatch(svg + A.view(m, s, "in"), /NaN|undefined/); } });
@@ -82,4 +82,16 @@ test("small goods draw cleanly at every size, and the key wrap's poppers meet", 
     for (const q of m.pieces) { const P = A.flatPts(q.c); for (const [x, y] of P) assert.ok(x > -.05 && y > -.05 && x < q.w + .05 && y < q.h + .05, at); for (const h of q.holes) assert.ok(A.inside(P, h.x, h.y), at); for (const c of q.cuts || []) for (const [x, y] of A.flatPts(c)) assert.ok(A.inside(P, x, y), at); } }
   const k = G("keywrap"), w = k.pieces[0], p = w.holes.filter(h => h.d === "pop"); assert.deepEqual(p.slice(0, 2).map(h => h.x), p.slice(2).map(h => h.x));
   assert.equal(25 - p[0].y, Math.round((w.h - p[2].y) * 100) / 100); assert.deepEqual([w.w, w.h], [88, 146.6]);
+});
+test("watch straps: layers and folds line up at every size", () => {
+  const G = (id, o) => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }), near = (A, x, y) => A.some(k => Math.hypot(k.x - x, k.y - y) < .03);
+  for (const id of ["wclassic", "wstraight", "wrally", "wplain", "wpass", "wbund"]) for (const lugW of [16, 18, 20, 22, 24, 26]) for (const wsz of ["XS", "M", "XXL"]) for (const endS of ["point", "round", "square"]) for (const wtap of [0, 2, 4]) for (const pitch of [2.7, 3, 3.38]) {
+    const m = G(id, { lugW, wsz, endS, pitch, wtap, wl2l: 48 }), at = [id, lugW, wsz, endS, wtap, pitch].join(), q = n => m.pieces.find(x => x.name === n), st = x => x.holes.filter(h => h.d === "h"); assert.deepEqual(m.checks.filter(c => !c[0]), [], at); assert.ok(!m.sheets.bad.length, at);
+    for (const x of m.pieces) { const P = A.flatPts(x.c); for (const [a, b] of P) assert.ok(a > -.05 && b > -.05 && a < x.w + .05 && b < x.h + .05, at + x.name);
+      x.holes.forEach((h, i) => { assert.ok(A.inside(P, h.x, h.y), at + x.name); const r = (h.dia || .8) / 2, d = Math.min(...P.map((a, j) => A.segD(h.x, h.y, a, P[(j + 1) % P.length]))); assert.ok(d - r > 1.2, at + x.name + " edge " + d); for (const k of x.holes.slice(0, i)) assert.ok(Math.hypot(h.x - k.x, h.y - k.y) > r + (k.dia || .8) / 2 + .6, at + x.name + " holes touch"); }); }
+    for (const [a, b] of [["Long side", "Long lining"], ["Buckle side", "Buckle lining"]]) if (q(b)) { const dx = q(a).marks[0][0] * 2 - 13 + 2.5; for (const h of q(b).holes) assert.ok(near(q(a).holes, h.x + dx, h.y), at + b); }
+    for (const n of ["Long side", "Buckle side", "Strap"]) if (q(n)) for (const k of q(n).marks) { const end = k[0] < 20 ? 13 : 26, f = k[0], out = f < q(n).w / 2 ? -1 : 1; for (const h of st(q(n))) if (out * (h.x - f) > 0) assert.ok(near(st(q(n)), 2 * f - h.x, h.y), at + n + " fold"); }
+  }
+  // within 4 mm of a published 20/18 strap: 132.6 and 127.1 mm cut, keepers 56.9 and 59.9
+  const m = G("wclassic"), w = n => m.pieces.find(x => x.name === n).w; for (const [n, v] of [["Long side", 132.6], ["Buckle side", 127.1], ["Fixed keeper", 56.9], ["Free keeper", 59.9]]) assert.ok(Math.abs(w(n) - v) < 4, n + w(n));
 });
