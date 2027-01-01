@@ -23,8 +23,8 @@
     <string name="go_workshop">Open Workshop</string>
     <string name="tab_quotes">Quotes</string>
     <string name="go_quotes">Open Quotes</string>
-    <string name="tab_products">Products</string>
-    <string name="go_products">Open Products</string>
+    <string name="tab_products">Inventory</string>
+    <string name="go_products">Open Inventory</string>
     <string name="tab_more">More</string>
     <string name="go_more">Open more: History and Settings</string>
 </resources>
