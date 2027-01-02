@@ -68,7 +68,9 @@ const lwLib=(()=>{
     const o=db.orders.find(x=>x.id===b.dataset.ord)||cur(),w=b.dataset.w;if(!o)return;
     if(k==="own"){const t=ownAt(o,w)[+b.dataset.j];if(t)lwView.open({title:t.name,get:async()=>sight(t.info.prev)});return}
     const c=costOf(o,w),lib=libFor(c);if(!c)return;lwView.open({title:c.lbFile||"Template",get:lib&&!(c.prev&&c.prev.hd)?fromLib(lib.id):async()=>sight(c.prev)})},true);
-  const draw=t=>t.info.prev&&t.info.prev.d?`<svg viewBox="-12 -12 ${t.info.prev.w+24} ${t.info.prev.h+24}" aria-hidden="true"><path d="${esc(t.info.prev.d)}"/></svg>`:`<b>${esc((t.file.split(".").pop()||"").toUpperCase())}</b>`;
+  // The full drawing where there is one, in its LightBurn layer colours; else the old outline
+  const HDC=["#2a2521","#1e4fa8","#a3260f","#0f7a3a"],drawHd=h=>{const m=Math.max(h.w,h.h)*.02;return `<svg viewBox="${-m} ${-m} ${h.w+2*m} ${h.h+2*m}" aria-hidden="true">${h.ls.map(l=>`<path class="hdl" style="stroke:${HDC[l.i]||"#5b3a63"}" d="${esc(l.d)}"/>`).join("")}</svg>`};
+  const draw=t=>t.info.prev&&t.info.prev.hd?drawHd(t.info.prev.hd):t.info.prev&&t.info.prev.d?`<svg viewBox="-12 -12 ${t.info.prev.w+24} ${t.info.prev.h+24}" aria-hidden="true"><path d="${esc(t.info.prev.d)}"/></svg>`:`<b>${esc((t.file.split(".").pop()||"").toUpperCase())}</b>`;
   const about=t=>[t.info.ft?fmtFt(t.info.ft):"",t.info.pcs?plural(t.info.pcs,"piece"):""].filter(Boolean).join(" · ")||t.file;
 
   /* ---- SKUs you sell: from the shop's stock list, plus any seen on orders ---- */
@@ -265,7 +267,7 @@ const lwLib=(()=>{
   function forOrder(o){const m=new Map();((o.shopify&&o.shopify.items)||[]).forEach(i=>forSku(i.sku).forEach(t=>{const x=m.get(t.id)||{t,qty:0,skus:[]};x.qty+=Math.max(1,Math.round(n(i.qty)));if(!x.skus.includes(i.sku))x.skus.push(i.sku);m.set(t.id,x)}));return[...m.values()]}
   const chip=(sku,o)=>forSku(sku).map(t=>`<button class="tplc" data-act="libOpen" data-id="${t.id}" data-ord="${esc(o.id)}">Template: ${esc(t.name)}</button>`).join("");
   function banner(o,c){const L=forOrder(o);if(!L.length||!isActive(o))return"";
-    return `<div class="libhit"><b>${L.length>1?"You have templates":"You have a template"} for this order</b>${L.map(x=>{const on=(c.libs||[]).includes(x.t.id);return `<div><button class="libpic" data-act="libOpen" data-id="${x.t.id}" data-ord="${esc(o.id)}" aria-label="See ${esc(x.t.name)}">${draw(x.t)}</button><span>${esc(x.t.name)}${x.qty>1?` × ${x.qty}`:""}<small>${esc(x.skus.join(", "))}${x.t.info.ft?` · ${fmtFt(x.t.info.ft)} each`:""}</small></span>${x.t.info.ft?`<button class="btn small ${on?"ghost":""}" data-act="libUse" data-id="${x.t.id}" data-ord="${esc(o.id)}">${on?"Use again":"Fill in the leather"}</button>`:""}</div>`}).join("")}</div>`}
+    return `<div class="libhit"><b>${L.length>1?"You have templates":"You have a template"} for this order</b>${L.map(x=>{const on=(c.libs||[]).includes(x.t.id);return `<div><button class="libpic" ${LBF.test(x.t.file)?`data-tvo="lib"`:`data-act="libOpen"`} data-id="${x.t.id}" data-ord="${esc(o.id)}" aria-label="See ${esc(x.t.name)}">${draw(x.t)}</button><span>${esc(x.t.name)}${x.qty>1?` × ${x.qty}`:""}<small>${esc(x.skus.join(", "))}${x.t.info.ft?` · ${fmtFt(x.t.info.ft)} each`:""}</small></span>${x.t.info.ft?`<button class="btn small ${on?"ghost":""}" data-act="libUse" data-id="${x.t.id}" data-ord="${esc(o.id)}">${on?"Use again":"Fill in the leather"}</button>`:""}</div>`}).join("")}</div>`}
   /* A LightBurn file imported on an order's costing stands in as its template wherever there's no uploaded one.
      where: "0", "1"… a line of the shop order; "rest" when it can't tell which of several lines; "main" the costing itself; "x0" an extra item */
   function ownOf(c){if(!c||!(c.leather||[]).some(r=>n(r[1])*n(r[2])>0))return[];
@@ -290,7 +292,7 @@ const lwLib=(()=>{
   // For an order with no photo: the drawing from its costing, the same one the phone's widget shows
   function pic(o){const ok=p=>p&&p.d,of=c=>{if(!c)return null;const t=(c.libs||[]).map(byId).find(t=>t&&ok(t.info.prev));return[c.prev,...(c.prevs||[]).map(x=>x.prev).reverse(),t&&t.info.prev].find(ok)};
     const p=[o.costing,...(o.extras||[]).map(x=>x.costing)].map(of).find(ok);return p?draw({info:{prev:p}}):""}
-  const ownAttr=(o,w,j)=>`data-act="libOwn" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
+  const ownAttr=(o,w,j)=>`data-tvo="own" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
   const ownChip=(o,w)=>ownAt(o,w).map((t,j)=>`<button class="tplc" ${ownAttr(o,w,j)}>Template: ${esc(t.name)}</button>`).join("");
   const costOf=(o,w)=>o&&(w[0]==="x"?((o.extras||[])[+w.slice(1)]||{}).costing:o.costing);
   const tvBtn=(k,o,w,j)=>`<button class="btn small ghost" data-tvo="${k}" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}">View</button>`;
@@ -299,7 +301,7 @@ const lwLib=(()=>{
     // A template added from your templates (or designed in the app) is listed too, so a wrong one can be taken off
     const tp=c&&c.lbTpl&&c.lbFile?{name:c.lbFile,file:c.lbFile+".lbrn",info:{prev:c.prev||((c.libs||[]).map(byId).find(t=>t&&t.info.prev&&t.name===c.lbFile)||{info:{}}).info.prev||null}}:null;
     if(!L.length&&!tp)return"";const n=L.length+(tp?1:0);
-    return `<div class="libhit"><b>${n>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)||tvBtn("own",o,w,j)}${delBtn(o,w,j,t.name)}</div>`).join("")}${tp?`<div><button class="libpic" data-tvo="tp" data-ord="${esc(o.id)}" data-w="${w}" aria-label="View ${esc(tp.name)} in detail">${draw(tp)}</button><span>${esc(tp.name)}<small>From your templates</small></span>${tvBtn("tp",o,w,0)}${delBtn(o,w,k,tp.name)}</div>`:""}</div>`}
+    return `<div class="libhit"><b>${n>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)||(t.info.prev&&!t.info.prev.hd?`<button class="btn small ghost" data-act="libDraw" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}">Full drawing</button>`:"")||tvBtn("own",o,w,j)}${delBtn(o,w,j,t.name)}</div>`).join("")}${tp?`<div><button class="libpic" data-tvo="tp" data-ord="${esc(o.id)}" data-w="${w}" aria-label="View ${esc(tp.name)} in detail">${draw(tp)}</button><span>${esc(tp.name)}<small>From your templates</small></span>${tvBtn("tp",o,w,0)}${delBtn(o,w,k,tp.name)}</div>`:""}</div>`}
   // Taking a template off: its drawing goes, and so do the leather pieces it put on the costing
   function removeOwn(ord,w,j){const o=db.orders.find(x=>x.id===ord)||cur(),c=costOf(o,w);if(!c)return;
     const k=(c.prevs||[]).length,old=j>=0&&j<k,file=old?c.prevs[j].file:c.lbFile;if(!file)return;
