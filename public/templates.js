@@ -1209,10 +1209,19 @@ const slim=t=>{const f=fresh(t.preset),o={preset:t.preset};for(const k in BASE)i
 const mk=(t,name)=>({k:'style',name:name||title(t),s:slim(t)}),marked=()=>{const on=lwMarks.has(mk(s));$('mark').textContent=on?'Bookmarked':'Bookmark';$('mark').setAttribute('aria-pressed',on);root.querySelectorAll('#mine [data-b]').forEach(b=>{const r=rows.find(x=>x.id==b.dataset.b);b.textContent=r&&lwMarks.has(mk(valid(r.s)))?'Bookmarked':'Bookmark'})};
 $('mark').onclick=()=>{lwMarks.toggle(mk(s))};
 const title=t=>`${PRESETS.find(p=>p[0]==t.preset)[1]}${t.kind=='fold'||t.kind=='holder'||t.kind=='step'?` ${t.ks.reduce((a,b,j)=>a+(j==t.id||j==t.cin?0:b),0)} pocket${t.id>=0?' ID':t.cin>=0?' coin':''}`:''}`;
+// The full template for the detailed view on a quote: every sheet side by side, in mm, as LightBurn layers (cut red, holes blue, lines and labels green)
+const detailOf=(d,s)=>{try{const C=[],Hs=[],M=[],pd=P=>'M'+P.map(a=>R(a[0])+' '+R(a[1])).join('L')+'Z';let X=0,H=0;
+ for(const sh of d.sheets||[]){let w=0;for(const it of sh.items){const q=it.q,f=it.rot?(x,y)=>[X+it.x+q.h-y,it.y+x]:(x,y)=>[X+it.x+x,it.y+y];
+  for(const c of[q.c,...(q.cuts||[])])C.push(pd(flatPts(c).map(a=>f(a[0],a[1]))));
+  for(const h of q.holes){const r=(h.dia?h.dia:h.d=='pop'?s.popper:h.d=='riv'?3:h.d=='grom'?s.grom:s.hole)/2,[cx,cy]=f(h.x,h.y);Hs.push(pd(Array.from({length:16},(_,k)=>[cx+r*Math.cos(k*Math.PI/8),cy+r*Math.sin(k*Math.PI/8)])))}
+  for(const m of q.marks){const a=f(m[0],m[1]),b=f(m[2],m[3]);M.push(`M${R(a[0])} ${R(a[1])}L${R(b[0])} ${R(b[1])}`)}
+  const lab=q.label+(s.all?'':' X'+q.qty);M.push(q.vert?text(lab,0,0,(u,v)=>f(q.w/4+1.5+v,q.h/2-u),Math.min(.5,(q.h-10)/(lab.length*6))):text(lab,q.lx||q.w/2,q.ly,f,Math.min(.5,(q.w-6)/(lab.length*6))));
+  const e=it.rot?[it.x+q.h,it.y+q.w]:[it.x+q.w,it.y+q.h];w=Math.max(w,e[0]);H=Math.max(H,e[1])}X+=w+15}
+ if(!C.length)return null;return{w:R(Math.max(X-15,1)),h:R(Math.max(H,1)),ls:[{i:2,n:'Cut',d:C.join('')},...(Hs.length?[{i:1,n:'Holes',d:Hs.join('')}]:[]),{i:3,n:'Lines and labels',d:M.join('')}]}}catch(e){console.warn('detail',e);return null}};
 const leather=t=>{const d=build(t),out=[];let x=0,y=0,row=0;const all=[...d.uniq.filter(q=>!q.clear&&!q.tpl).flatMap(q=>Array(q.qty).fill([q.label,flatPts(q.c),q.w,q.h])),
   ...(d.strips||[]).flatMap(q=>{const l=Math.min(q[1],280);return Array(q[3]).fill([q[0],[[0,0],[l,0],[l,q[2]],[0,q[2]]],l,q[2],[q[1],q[2]]])})];   // a long strap is drawn short, but counted at its real length
  for(const[name,p,w,h,real]of all){if(x&&x+w>620){x=0;y+=row+12;row=0}out.push({layer:0,closed:true,name,...(real?{real}:{}),pts:[...p,p[0]].map(a=>[x+a[0],-(y+a[1])])});x+=w+12;row=Math.max(row,h)}
- return{name:title(t),data:{shapes:out,layers:[{index:0,name:'Template',type:'Cut'}]},fix:d.checks.filter(c=>!c[0]).map(c=>c[1])}};
+ return{name:title(t),data:{shapes:out,layers:[{index:0,name:'Template',type:'Cut'}]},hd:detailOf(d,t),fix:d.checks.filter(c=>!c[0]).map(c=>c[1])}};
 $('quote').onclick=()=>host.dispatchEvent(new CustomEvent('addtoquote',{bubbles:true,composed:true}));
 $('save').onclick=async()=>{const nm=`${title(s)} ${m.sheets.length>1?'sheet '+(sheet+1):'template'}.svg`;
  try{await(await claude.use('downloads')).save({filename:nm,data:new Blob([sheetSVG(m.sheets[sheet],s,false)],{type:'image/svg+xml'})});say('Saved. Import it into LightBurn at full size, in millimetres.')}catch(x){say(x?.code=='declined'?'Download cancelled.':'That didn’t save. Try again.')}};
