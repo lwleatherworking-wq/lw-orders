@@ -25,7 +25,7 @@ test("only real templates are kept, and only when signed in", async () => { cons
 test("backups hold the templates too", async () => { const { go } = await start(); await go("/api/docs/o_a", "PUT", { body: { id: "a" } }); await go("/api/designs/tabc1234", "PUT", { name: "Belt pouch", s: { preset: "tknife" } });
   const id = (await go("/api/backups", "POST")).j.id, b = (await go("/api/backups/" + id)).j; assert.deepEqual(b.orders, [{ id: "a" }]); assert.equal(b.designs[0].name, "Belt pouch"); assert.deepEqual(b.designs[0].s, { preset: "tknife" }); });
 test("every design draws cleanly, with its holes on the leather and its sheets on the bed", () => {
-  assert.equal(A.PRESETS.length, 68);
+  assert.equal(A.PRESETS.length, 69);
   for (const [id, , o] of A.PRESETS) { const s = { ...A.BASE, ...o }, m = A.build(s); assert.deepEqual(m.checks.filter(c => !c[0]), [], id); assert.ok(m.sheets.length && !m.sheets.bad.length, id);
     for (const q of m.uniq) { const p = A.flatPts(q.c); for (const h of q.holes) assert.ok(A.inside(p, h.x, h.y), `${id} ${q.label}`); }
     const svg = m.sheets.map(x => A.sheetSVG(x, s, false)).join(""); assert.match(svg, /width="300mm" height="400mm"/); assert.doesNotMatch(svg + A.view(m, s, "in"), /NaN|undefined/); } });
@@ -82,6 +82,17 @@ test("small goods draw cleanly at every size, and the key wrap's poppers meet", 
     for (const q of m.pieces) { const P = A.flatPts(q.c); for (const [x, y] of P) assert.ok(x > -.05 && y > -.05 && x < q.w + .05 && y < q.h + .05, at); for (const h of q.holes) assert.ok(A.inside(P, h.x, h.y), at); for (const c of q.cuts || []) for (const [x, y] of A.flatPts(c)) assert.ok(A.inside(P, x, y), at); } }
   const k = G("keywrap"), w = k.pieces[0], p = w.holes.filter(h => h.d === "pop"); assert.deepEqual(p.slice(0, 2).map(h => h.x), p.slice(2).map(h => h.x));
   assert.equal(25 - p[0].y, Math.round((w.h - p[2].y) * 100) / 100); assert.deepEqual([w.w, w.h], [88, 146.6]);
+});
+test("squeeze coin purse: the tab's holes land on the panel's, both panels match, and it suits other frames", () => {
+  const G = o => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === "squeeze")[2], ...o }), near = (L, x, y) => L.some(k => Math.hypot(k.x - x, k.y - y) < .03);
+  for (const sqL of [50, 75, 85, 100, 150, 200]) for (const sqW of [6, 10, 14, 25]) for (const sqH of [65, 90, 200]) for (const pitch of [3, 3.38, 3.85, 4, 5]) for (const off of [2.5, 3, 4]) {
+    const m = G({ sqL, sqW, sqH, pitch, off }), at = [sqL, sqW, sqH, pitch, off].join(), q = m.pieces[0], P = A.flatPts(q.c), F = sqW + 3 + off; assert.deepEqual(m.checks.filter(c => !c[0]), [], at); assert.ok(!m.sheets.bad.length, at);
+    assert.deepEqual(m.uniq.map(u => [u.name, u.qty]), [["Panel", 2]], at); assert.ok(m.closed[0] >= sqL - 1.01, at);
+    if (sqH > 65) assert.ok(Math.abs(m.closed[1] - sqH) <= pitch / 2 + .02, at);
+    q.holes.forEach((h, i) => { assert.ok(A.inside(P, h.x, h.y), at); assert.ok(near(q.holes, q.w - h.x, h.y), at); if (h.y < F) assert.ok(near(q.holes, h.x, 2 * F - h.y), at);
+      assert.ok(Math.min(...P.map((a, j) => A.segD(h.x, h.y, a, P[(j + 1) % P.length]))) > off - .05, at); for (const k of q.holes.slice(0, i)) assert.ok(Math.hypot(h.x - k.x, h.y - k.y) > pitch * .97, at); });
+  }
+  const m = G(), q = m.pieces[0]; assert.deepEqual([q.w, q.h, q.holes.length], [93.28, 89.64, 83]);
 });
 test("watch straps: layers and folds line up at every size", () => {
   const G = (id, o) => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }), near = (A, x, y) => A.some(k => Math.hypot(k.x - x, k.y - y) < .03);
