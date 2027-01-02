@@ -21,7 +21,7 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-const FILES = /^\/(app\.js|mail\.js|store\.js|templates\.js|library\.js|viewer\.js|marks\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
+const FILES = /^\/(app\.js|mail\.js|store\.js|templates\.js|library\.js|viewer\.js|marks\.js|manifest\.webmanifest|icon-(180|192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
 // Which version of the app's own files is live. Changes when any of them does, so an open app knows to refresh
 const PARTS = ["app.html", "store.js", "templates.js", "viewer.js", "library.js", "marks.js", "mail.js", "app.js"];
 export async function version(env, origin) {
