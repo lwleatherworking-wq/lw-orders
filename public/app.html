@@ -436,6 +436,15 @@ h1 .tip,h2 .tip{position:relative;margin-left:9px;vertical-align:middle;font-fam
 .libpic svg.dirpic{width:32px;height:32px}.libpic .dirpic path{stroke:var(--tan);stroke-linejoin:round}.libat{display:flex;align-items:center;gap:12px;margin-bottom:10px}.libat b{font-weight:600}
 .libpic{flex:none;width:76px;height:60px;display:grid;place-items:center;background:var(--panel);border:0;border-radius:6px;color:var(--muted);font-size:.8rem;padding:4px}.libpic.big{width:100%;height:150px}
 .libpic svg{width:100%;height:100%;min-height:0}.libpic path,.libbig path{fill:none;stroke:var(--ink);stroke-width:1.2;vector-effect:non-scaling-stroke}button.libpic{cursor:pointer}
+.tv{position:fixed;inset:0;z-index:300;background:var(--bg);display:flex;flex-direction:column;color:var(--ink)}
+.tv-top{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}.tv-t{flex:1;min-width:0;display:flex;flex-direction:column}.tv-t b{font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tv-t small{color:var(--muted);font-size:13px}
+.tv-stage{flex:1;min-height:0;position:relative;background:#fbf8f1;touch-action:none;cursor:grab;overflow:hidden}.tv-svg{position:absolute;inset:0;width:100%;height:100%;display:block}
+.tv-draw path{fill:none;stroke-width:1.4;vector-effect:non-scaling-stroke;stroke-linejoin:round}.tv-grid line{vector-effect:non-scaling-stroke;stroke-width:1}.tv-grid .g1{stroke:#efe7d6}.tv-grid .g10{stroke:#e2d6bd}.tv-grid .g50{stroke:#cdbd9c}
+.tv-tape{stroke:#d5562f;stroke-width:2;vector-effect:non-scaling-stroke;stroke-dasharray:6 4}.tv-dot{fill:#d5562f}
+.tv-read{position:absolute;left:50%;top:12px;transform:translateX(-50%);background:#1c1a17;color:#fff;padding:8px 14px;border-radius:10px;font-size:14px;display:flex;gap:10px;align-items:baseline;pointer-events:none;white-space:nowrap}.tv-read b{font-size:18px}.tv-read span{opacity:.8}
+.tv-leg{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px 0}.tv-leg:empty{display:none}.tv-chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:none;color:var(--ink);border-radius:99px;padding:4px 10px;font:inherit;font-size:13px;cursor:pointer}.tv-chip i{width:10px;height:10px;border-radius:50%}.tv-chip[aria-pressed="false"]{opacity:.45;text-decoration:line-through}
+.tv-bar{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:10px 16px calc(10px + env(safe-area-inset-bottom))}.tv-bar [aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+button.libtap{display:block;width:100%;border:0;background:none;padding:0;cursor:zoom-in}
 .libbig{height:min(42vh,320px);min-height:0;margin-bottom:12px}.libbig svg{height:100%}.lb-prev.libbig path{stroke:var(--ink)}
 .libmain select{width:100%}
 .marks{font-family:var(--f-body);color:var(--ink);}.marks h1 small{color:var(--muted);font-weight:500;font-size:.7em}.marks .hint{margin:4px 0 8px}
@@ -697,6 +706,7 @@ body{touch-action:pan-y pinch-zoom}   /* sideways movement is ours: the phone on
 
 <script src="/store.js"></script>
 <script src="/templates.js"></script>
+<script src="/viewer.js"></script>
 <script src="/library.js"></script>
 <script src="/marks.js"></script>
 <script src="/mail.js"></script>

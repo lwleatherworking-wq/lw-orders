@@ -21,9 +21,9 @@ const setUp = env => (ready ??= env.DB.batch(SCHEMA.map(q => env.DB.prepare(q)))
 
 // The app's page: its own scripts only, so text from an order or a customer can never run as code
 const APP = { ...HEAD, "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: https://cdn.shopify.com; connect-src 'self'; manifest-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'" };
-const FILES = /^\/(app\.js|mail\.js|store\.js|templates\.js|library\.js|marks\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
+const FILES = /^\/(app\.js|mail\.js|store\.js|templates\.js|library\.js|viewer\.js|marks\.js|manifest\.webmanifest|icon-(192|512|mask)\.png|logo-\d+\.(jpg|png))$/;
 // Which version of the app's own files is live. Changes when any of them does, so an open app knows to refresh
-const PARTS = ["app.html", "store.js", "templates.js", "library.js", "marks.js", "mail.js", "app.js"];
+const PARTS = ["app.html", "store.js", "templates.js", "viewer.js", "library.js", "marks.js", "mail.js", "app.js"];
 export async function version(env, origin) {
   try {
     const tags = await Promise.all(PARTS.map(async p => (await env.ASSETS.fetch(new Request(origin + "/" + p, { method: "HEAD" }))).headers.get("etag")));
@@ -172,7 +172,7 @@ export default {
       }
       if (path === "/logout" && post) return go("/", { "set-cookie": "lw=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Strict" });
       if (!await signedIn(req, env)) return path.startsWith("/api/") ? json({ error: "Sign in first" }, 401) : html(loginPage(), path === "/" ? 200 : 401);
-      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|library|marks|mail|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
+      if (path === "/") { const [v, r] = await Promise.all([version(env, url.origin), env.ASSETS.fetch(new Request(url.origin + "/app.html"))]); return new Response((await r.text()).replace("<html ", `<html data-v="${v}" `).replace(/(src|href)="\/(store|templates|viewer|library|marks|mail|app)\.js"/g, (m, a, n) => v ? `${a}="/${n}.js?v=${v}"` : m), { status: r.status, headers: { ...APP, "content-type": "text/html; charset=utf-8", ...(stale(req) ? { "set-cookie": await makeCookie(env) } : {}) } }); }
       if (path === "/check") return html(statusPage(await status(env)));
       if (path === "/google/start") return hasKeys(env) ? go(await driveStart(env, url.origin)) : html(page("Google Drive", "<h1>Google Drive isn't set up yet</h1><p>It needs a one-off setup first.</p>"), 404);
       if (path.startsWith("/api/")) {

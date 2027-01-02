@@ -32,7 +32,26 @@ const lwLib=(()=>{
     // Very detailed outlines are drawn with fewer points, so every piece fits instead of being left out
     let tol=0;for(const t of[0,1,2,4,8,16]){tol=t;if(pieces.reduce((a,p)=>a+path(p.pts,1).length,0)<12000)break}
     let d="";for(const s of [...pieces.map(p=>path(p.pts,1)),...all.map(s=>path(s.pts,s.closed)).sort((a,b)=>b.length-a.length)])if(d.length+s.length<13500&&!d.includes(s))d+=s;
-    return{ft,pcs:pieces.length,prev:{w:Math.ceil(w*f),h:Math.ceil(h*f),d}}}
+    return{ft,pcs:pieces.length,prev:{w:Math.ceil(w*f),h:Math.ceil(h*f),d,mm:[Math.round(w*10)/10,Math.round(h*10)/10]}}}
+  // The full drawing in millimetres, layer by layer, for the detailed view. Kept with the order, so it's thinned to stay a sensible size
+  function detail(data){
+    const on=startOn(data),all=data.shapes.filter(s=>on.has(s.layer)&&s.pts.length>1);if(!all.length)return null;
+    const bb=LB.bbox(all.flatMap(s=>s.pts)),w=bb[2]-bb[0],h=bb[3]-bb[1];if(!(w>0&&h>0))return null;
+    const by=new Map();for(const s of all){if(!by.has(s.layer))by.set(s.layer,[]);by.get(s.layer).push(s)}
+    const r=v=>Math.round(v*100)/100,mk=tol=>[...by].sort((a,b)=>a[0]-b[0]).map(([i,L])=>({i,n:((data.layers||[]).find(l=>l.index===i)||{}).name||"Layer "+i,d:L.map(s=>{const q=[];
+      thin(s.pts.map(a=>[a[0]-bb[0],bb[3]-a[1]]),tol).forEach(a=>{const k=r(a[0])+" "+r(a[1]);if(k!==q[q.length-1])q.push(k)});return q.length>1?"M"+q.join("L")+(s.closed?"Z":""):""}).join("")}));
+    for(const tol of[.01,.03,.06,.12,.25,.5]){const ls=mk(tol);if(ls.reduce((a,l)=>a+l.d.length,0)<200000)return{w:r(w),h:r(h),ls}}
+    return null}
+  // What the detailed view shows: the full drawing when there is one, else the small outline scaled to millimetres
+  const sight=p=>p&&p.hd?p.hd:p&&p.d?{w:p.w,h:p.h,k:p.mm?p.mm[0]/p.w:0,rough:true,ls:[{i:0,n:"Outline",d:p.d}]}:null;
+  const fromLib=id=>async()=>detail(LB.read(await(await lwLibrary.file(id)).text()));
+  const libFor=c=>c&&c.lbFile&&(c.libs||[]).map(byId).find(t=>t&&t.name===c.lbFile&&LBF.test(t.file));
+  // Any [data-tvo] button opens the detailed view: "own" an imported file on an order, "tp" one from your templates, "lib" a template in the library
+  document.addEventListener("click",e=>{const b=e.target.closest("[data-tvo]");if(!b||typeof lwView==="undefined")return;e.preventDefault();e.stopPropagation();
+    const k=b.dataset.tvo;if(k==="lib"){const t=byId(b.dataset.id);if(t)lwView.open({title:t.name,get:fromLib(t.id)});return}
+    const o=db.orders.find(x=>x.id===b.dataset.ord)||cur(),w=b.dataset.w;if(!o)return;
+    if(k==="own"){const t=ownAt(o,w)[+b.dataset.j];if(t)lwView.open({title:t.name,get:async()=>sight(t.info.prev)});return}
+    const c=costOf(o,w),lib=libFor(c);if(!c)return;lwView.open({title:c.lbFile||"Template",get:lib&&!(c.prev&&c.prev.hd)?fromLib(lib.id):async()=>sight(c.prev)})},true);
   const draw=t=>t.info.prev&&t.info.prev.d?`<svg viewBox="-12 -12 ${t.info.prev.w+24} ${t.info.prev.h+24}" aria-hidden="true"><path d="${esc(t.info.prev.d)}"/></svg>`:`<b>${esc((t.file.split(".").pop()||"").toUpperCase())}</b>`;
   const about=t=>[t.info.ft?fmtFt(t.info.ft):"",t.info.pcs?plural(t.info.pcs,"piece"):""].filter(Boolean).join(" · ")||t.file;
 
@@ -179,11 +198,11 @@ const lwLib=(()=>{
   function viewer(){
     const t=byId(D.view),o=D.ord&&db.orders.find(x=>x.id===D.ord);if(!t)return"";
     return `<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
-      <div class="lb-prev libbig">${draw(t)}</div>
+      ${LBF.test(t.file)?`<button class="lb-prev libbig libtap" data-tvo="lib" data-id="${t.id}" aria-label="View ${esc(t.name)} in detail">${draw(t)}</button>`:`<div class="lb-prev libbig">${draw(t)}</div>`}
       <div class="money-list"><div><span>Folder</span><span>${esc(dirOf(t))}</span></div><div><span>SKU${t.info.skus.length===1?"":"s"}</span><span>${esc(t.info.skus.join(", "))||"None yet"}</span></div>
         ${t.info.ft?`<div><span>Leather for one, before waste</span><span>${fmtFt(t.info.ft)}</span></div>`:""}<div><span>File</span><span>${esc(t.file)}, ${mb(t.size)}</span></div><div><span>Added</span><span>${fmtDate(new Date(t.at).toISOString().slice(0,10))}</span></div></div>
       <div class="lb-foot libfoot">${D.kill?`<span class="hint">Delete this template? You can put it back for 30 days.</span><button class="btn ghost" data-lib="keep">Keep</button><button class="btn danger-fill" data-lib="kill">Delete</button>`
-        :`<button class="btn danger" data-lib="ask">Delete</button><button class="btn ghost" data-lib="edit">Edit</button><button class="btn ghost" data-lib="mark" aria-pressed="${lwMarks.has({k:"lib",ref:t.id})}">${lwMarks.has({k:"lib",ref:t.id})?"Bookmarked":"Bookmark"}</button><button class="btn ${o&&t.info.ft?"ghost":""}" data-lib="get">Download file</button>${o&&t.info.ft?`<button class="btn" data-act="libUse" data-id="${t.id}" data-ord="${esc(o.id)}">Use for costing</button>`:""}`}</div></div>`}
+        :`<button class="btn danger" data-lib="ask">Delete</button><button class="btn ghost" data-lib="edit">Edit</button><button class="btn ghost" data-lib="mark" aria-pressed="${lwMarks.has({k:"lib",ref:t.id})}">${lwMarks.has({k:"lib",ref:t.id})?"Bookmarked":"Bookmark"}</button>${LBF.test(t.file)?`<button class="btn ghost" data-tvo="lib" data-id="${t.id}">View in detail</button>`:""}<button class="btn ${o&&t.info.ft?"ghost":""}" data-lib="get">Download file</button>${o&&t.info.ft?`<button class="btn" data-act="libUse" data-id="${t.id}" data-ord="${esc(o.id)}">Use for costing</button>`:""}`}</div></div>`}
   function editor(){
     const L=D.list,many=L.length>1;
     return `<div class="lb-card libed" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${D.add?(L.length?many?`${L.length} templates to add`:"Add a template":"Nothing to add"):"Edit template"}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
@@ -247,10 +266,10 @@ const lwLib=(()=>{
   drawIn.addEventListener("change",async()=>{
     const f=drawIn.files[0],T=drawTo;drawIn.value="";drawTo=null;if(!f||!T)return;
     try{if(!LBF.test(f.name))throw new Error("Choose the LightBurn file (.lbrn or .lbrn2).");
-      const prev=(await readFile(f)).prev;if(!prev||!prev.d)throw new Error("Couldn't find anything to draw in that file.");
+      await readFile(f);const data=LB.read(await f.text()),prev=look(data).prev;if(!prev||!prev.d)throw new Error("Couldn't find anything to draw in that file.");try{const hd=detail(data);if(hd)prev.hd=hd}catch(_){}
       const o=db.orders.find(x=>x.id===T.ord)||cur(),c=o&&(T.w[0]==="x"?((o.extras||[])[+T.w.slice(1)]||{}).costing:o.costing);if(!c)return;
       const k=(c.prevs||[]).length;if(T.j<k)c.prevs[T.j].prev=prev;else c.prev=prev;
-      saveNow();render();if(D)paint();toast("Drawing added")}catch(e){toast(e.message)}});
+      saveNow();render();if(D)paint();toast(prev.hd?"Full drawing added":"Drawing added")}catch(e){toast(e.message)}});
   const drawBtn=(t,o,w,j)=>t.info.prev&&t.info.prev.d?"":`<button class="btn small" data-act="libDraw" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}">Add drawing</button>`;
   // For an order with no photo: the drawing from its costing, the same one the phone's widget shows
   function pic(o){const ok=p=>p&&p.d,of=c=>{if(!c)return null;const t=(c.libs||[]).map(byId).find(t=>t&&ok(t.info.prev));return[c.prev,...(c.prevs||[]).map(x=>x.prev).reverse(),t&&t.info.prev].find(ok)};
@@ -258,12 +277,13 @@ const lwLib=(()=>{
   const ownAttr=(o,w,j)=>`data-act="libOwn" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}"`;
   const ownChip=(o,w)=>ownAt(o,w).map((t,j)=>`<button class="tplc" ${ownAttr(o,w,j)}>Template: ${esc(t.name)}</button>`).join("");
   const costOf=(o,w)=>o&&(w[0]==="x"?((o.extras||[])[+w.slice(1)]||{}).costing:o.costing);
+  const tvBtn=(k,o,w,j)=>`<button class="btn small ghost" data-tvo="${k}" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}">View</button>`;
   const delBtn=(o,w,j,name)=>`<button class="btn small ghost" data-act="libOwnDel" data-ord="${esc(o.id)}" data-w="${w}" data-j="${j}" aria-label="Remove ${esc(name)} from this ${w[0]==="x"?"item":"order"}">Remove</button>`;
   function ownBox(o,w){const L=ownAt(o,w),c=costOf(o,w),k=((c&&c.prevs)||[]).length;
     // A template added from your templates (or designed in the app) is listed too, so a wrong one can be taken off
     const tp=c&&c.lbTpl&&c.lbFile?{name:c.lbFile,file:c.lbFile+".lbrn",info:{prev:c.prev||((c.libs||[]).map(byId).find(t=>t&&t.info.prev&&t.name===c.lbFile)||{info:{}}).info.prev||null}}:null;
     if(!L.length&&!tp)return"";const n=L.length+(tp?1:0);
-    return `<div class="libhit"><b>${n>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)}${delBtn(o,w,j,t.name)}</div>`).join("")}${tp?`<div><span class="libpic" aria-hidden="true">${draw(tp)}</span><span>${esc(tp.name)}<small>From your templates</small></span>${delBtn(o,w,k,tp.name)}</div>`:""}</div>`}
+    return `<div class="libhit"><b>${n>1?"Templates":"Template"} for this ${w[0]==="x"?"item":"order"}</b>${L.map((t,j)=>`<div><button class="libpic" ${ownAttr(o,w,j)} aria-label="See ${esc(t.name)}">${draw(t)}</button><span>${esc(t.name)}<small>From the LightBurn file you imported</small></span>${drawBtn(t,o,w,j)||tvBtn("own",o,w,j)}${delBtn(o,w,j,t.name)}</div>`).join("")}${tp?`<div><button class="libpic" data-tvo="tp" data-ord="${esc(o.id)}" data-w="${w}" aria-label="View ${esc(tp.name)} in detail">${draw(tp)}</button><span>${esc(tp.name)}<small>From your templates</small></span>${tvBtn("tp",o,w,0)}${delBtn(o,w,k,tp.name)}</div>`:""}</div>`}
   // Taking a template off: its drawing goes, and so do the leather pieces it put on the costing
   function removeOwn(ord,w,j){const o=db.orders.find(x=>x.id===ord)||cur(),c=costOf(o,w);if(!c)return;
     const k=(c.prevs||[]).length,old=j>=0&&j<k,file=old?c.prevs[j].file:c.lbFile;if(!file)return;
@@ -275,8 +295,8 @@ const lwLib=(()=>{
     if(D&&D.own)close();saveNow();render();toast(`${file} removed`)}
   function ownView(){const o=db.orders.find(x=>x.id===D.ord)||cur(),t=o&&ownAt(o,D.own)[D.j];if(!t)return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">Template</h2><button class="x" data-lib="close" aria-label="Close">×</button></div><p class="hint">This import is no longer on the order.</p></div>`;
     return`<div class="lb-card push-card" role="dialog" aria-modal="true" aria-labelledby="libT"><div class="lb-head"><h2 id="libT">${esc(t.name)}</h2><button class="x" data-lib="close" aria-label="Close">×</button></div>
-      <div class="lb-prev libbig">${draw(t)}</div>${drawBtn(t,o,D.own,D.j)?`<p class="hint">This was imported before drawings were kept. Pick the file again to add its drawing. The leather on the costing won't change.</p>${drawBtn(t,o,D.own,D.j)}`:""}<p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
-      <div class="lb-foot libfoot">${delBtn(o,D.own,D.j,t.name)}<button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
+      <button class="lb-prev libbig libtap" data-tvo="own" data-ord="${esc(o.id)}" data-w="${D.own}" data-j="${D.j}" aria-label="View ${esc(t.name)} in detail">${draw(t)}</button>${t.info.prev&&t.info.prev.d&&!t.info.prev.hd?`<p class="hint">Saved as an outline only. Pick the LightBurn file again for the full drawing, with its holes and lines to scale. The leather on the costing won't change.</p><button class="btn small ghost" data-act="libDraw" data-ord="${esc(o.id)}" data-w="${D.own}" data-j="${D.j}">Pick the file again</button>`:""}${drawBtn(t,o,D.own,D.j)?`<p class="hint">This was imported before drawings were kept. Pick the file again to add its drawing. The leather on the costing won't change.</p>${drawBtn(t,o,D.own,D.j)}`:""}<p class="hint">Imported on ${esc(o.num)}. Only the drawing is kept with the order. To keep the file for future orders, add it to your templates.</p>
+      <div class="lb-foot libfoot">${delBtn(o,D.own,D.j,t.name)}<button class="btn ghost" data-tvo="own" data-ord="${esc(o.id)}" data-w="${D.own}" data-j="${D.j}">View in detail</button><button class="btn ghost" data-lib="ownadd">Add to your templates</button><button class="btn" data-lib="close">Close</button></div></div>`}
   async function use(id,ord,b){
     const t=byId(id),o=db.orders.find(x=>x.id===ord);if(!t||!o)return;if(b)b.disabled=true;
     try{const data=LB.read(await(await lwLibrary.file(id)).text()),hit=forOrder(o).find(x=>x.t.id===id),pickd=TP&&TP.id===ord?TP.ci:-1;
@@ -287,5 +307,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{detail,face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();
