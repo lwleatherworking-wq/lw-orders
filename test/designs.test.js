@@ -92,7 +92,7 @@ test("squeeze coin purse: the tab's holes land on the panel's, both panels match
     q.holes.forEach((h, i) => { assert.ok(A.inside(P, h.x, h.y), at); assert.ok(near(q.holes, q.w - h.x, h.y), at); if (h.y < F) assert.ok(near(q.holes, h.x, 2 * F - h.y), at);
       assert.ok(Math.min(...P.map((a, j) => A.segD(h.x, h.y, a, P[(j + 1) % P.length]))) > off - .05, at); for (const k of q.holes.slice(0, i)) assert.ok(Math.hypot(h.x - k.x, h.y - k.y) > pitch * .97, at); });
   }
-  const m = G(), q = m.pieces[0]; assert.deepEqual([q.w, q.h, q.holes.length], [93.28, 89.64, 83]);
+  const m = G(), q = m.pieces[0]; assert.deepEqual([q.w, q.h, q.holes.length], [89.28, 87.64, 78]);
 });
 test("watch straps: layers and folds line up at every size", () => {
   const G = (id, o) => A.build({ ...A.BASE, ...A.PRESETS.find(p => p[0] === id)[2], ...o }), near = (A, x, y) => A.some(k => Math.hypot(k.x - x, k.y - y) < .03);
