@@ -10,9 +10,25 @@ const lwLib=(()=>{
 
   async function load(force){
     if(!force&&Date.now()-at<60000)return;at=Date.now();
-    try{const l=await lwLibrary.list(),had=JSON.stringify(rows);rows=l;err="";if(JSON.stringify(l)===had)return}
+    try{const l=await lwLibrary.list(),had=JSON.stringify(rows);rows=l;err="";sharpen();if(JSON.stringify(l)===had)return}
     catch(e){at=0;if(rows)return;err=e.code==="offline"?"No internet connection, so your templates can't be shown.":"Couldn't load your templates. Try again shortly."}
     panel();if(db&&["order","running","active"].includes(view.page))safeRender()}
+
+  /* Templates saved on orders before the full drawing was kept have only an outline. Where the same LightBurn file is in your
+     templates library, rebuild the full drawing from it. Runs once a session, in the background, a few files at a time */
+  let sharpened=false;
+  async function sharpen(){
+    if(sharpened||!rows||typeof lwLibrary==="undefined")return;if(!db||P.mode==="loading"){setTimeout(sharpen,2000);return}sharpened=true;
+    const stem=s=>key(String(s||"").replace(/\.[a-z0-9]+$/i,"")),libs=live().filter(t=>LBF.test(t.file)),find=n=>libs.find(t=>stem(t.name)===stem(n)||stem(t.file)===stem(n));
+    const jobs=[];
+    for(const o of db.orders)for(const c of[o.costing,...(o.extras||[]).map(x=>x.costing)]){if(!c)continue;
+      if(c.prev&&c.prev.d&&!c.prev.hd&&c.lbFile){const t=find(c.lbFile);if(t)jobs.push([c.prev,t])}
+      for(const x of c.prevs||[])if(x.prev&&x.prev.d&&!x.prev.hd){const t=find(x.file||x.name);if(t)jobs.push([x.prev,t])}}
+    if(!jobs.length)return;
+    const got=new Map();let n=0;
+    const d0=db;for(const[p,t]of jobs.slice(0,40)){try{if(!got.has(t.id))got.set(t.id,detail(LB.read(await(await lwLibrary.file(t.id)).text())));const hd=got.get(t.id);if(hd){p.hd=hd;if(!p.mm)p.mm=[hd.w,hd.h];n++}}catch(e){console.warn("sharpen",t.name,e)}}
+    if(db!==d0){sharpened=false;setTimeout(sharpen,1000);return}
+    if(n){saveNow();if(["order","running","active"].includes(view.page))safeRender();toast(`Full drawings added to ${n} template${n===1?"":"s"} on your orders`)}}
 
   /* ---- reading a file ---- */
   const startOn=data=>{const on=new Set(data.layers.filter(l=>!/scan|image|tool/i.test(l.type)).map(l=>l.index));if(!on.size)data.layers.forEach(l=>on.add(l.index));return on};
@@ -307,5 +323,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{detail,face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{detail,sharpen,face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();
