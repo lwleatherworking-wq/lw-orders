@@ -170,15 +170,22 @@ const lwLib=(()=>{
   /* ---- the window: one template to look at, or files to name and link ---- */
   const pick=document.createElement("input");pick.type="file";pick.hidden=true;pick.id="libFile";document.body.append(pick);
   let preset=null;
-  const choose=(swap,skus)=>{preset=skus||null;pick.multiple=!swap;pick.accept=".lbrn,.lbrn2,.svg,.dxf,.pdf,.ai";pick.dataset.swap=swap||"";pick.click()};
+  const choose=(swap,skus)=>{preset=skus||null;pick.multiple=!swap;pick.removeAttribute("accept");pick.dataset.swap=swap||"";pick.click()};
+  // A LightBurn file whose name lost or changed its ending on the way (a download, a cloud drive, "(1)" added, .txt or .xml added): tell it by what's inside
+  async function named(f){if(KIND.test(f.name)&&!/\.(txt|xml)$/i.test(f.name))return f;
+    let head="";try{head=await f.slice(0,4096).text()}catch(_){}
+    if(/<LightBurnProject/i.test(head)){const n=f.name.replace(/\.(txt|xml)$/i,"").replace(/\s*\(\d+\)$/,"").replace(/\.lbrn2?\s*\(\d+\)$/i,"").replace(/\.lbrn2?$/i,"")+".lbrn2";return new File([f],n,{type:"application/xml",lastModified:f.lastModified})}
+    if(/^\s*<\?xml[\s\S]*<svg|^\s*<svg/i.test(head))return new File([f],f.name.replace(/\.(txt|xml)$/i,"")+".svg",{type:"image/svg+xml"});
+    if(/^%PDF/.test(head))return new File([f],f.name+".pdf",{type:"application/pdf"});
+    return f}
   async function readFile(f){
-    if(!KIND.test(f.name))throw new Error(`${f.name} isn't a LightBurn, SVG, DXF, PDF or AI file.`);
+    if(!KIND.test(f.name))throw new Error(`${f.name} isn't a LightBurn, SVG, DXF, PDF or AI file. If it is a LightBurn file, open it in LightBurn and use File, Save As to save it again as .lbrn2.`);
     if(f.size>12e6)throw new Error(`${f.name} is too large to keep (${mb(f.size)}).`);
     if(!f.size)throw new Error(`${f.name} is empty.`);
     if(!LBF.test(f.name))return{ft:0,pcs:0,prev:null};
     try{return look(LB.read(await f.text()))}catch{throw new Error(`${f.name} couldn't be read as a LightBurn file. Open it in LightBurn, save it again and try once more.`)}}
   pick.addEventListener("change",async()=>{
-    const F=[...pick.files],swap=pick.dataset.swap;pick.value="";if(!F.length)return;
+    const F=await Promise.all([...pick.files].map(named)),swap=pick.dataset.swap;pick.value="";if(!F.length)return;
     if(swap){const d=D&&D.list&&D.list[+swap-1];if(!d)return;try{const i=await readFile(F[0]);d.up=F[0];d.file=F[0].name;d.info=i;D.dirty=true;paint()}catch(e){toast(e.message)}return}
     shop(()=>{if(D&&D.list){D.list.forEach((d,i)=>{if(!d.touched){d.skus=guess(d.file);d.auto=d.skus.length>0}skuPaint(i)})}});
     const list=[],bad=[],given=preset;preset=null;
@@ -282,7 +289,7 @@ const lwLib=(()=>{
   const drawIn=document.createElement("input");drawIn.type="file";drawIn.hidden=true;drawIn.id="libDraw";document.body.append(drawIn);let drawTo=null;
   const addDraw=(ord,w,j)=>{drawTo={ord,w,j};drawIn.click()};
   drawIn.addEventListener("change",async()=>{
-    const f=drawIn.files[0],T=drawTo;drawIn.value="";drawTo=null;if(!f||!T)return;
+    const f0=drawIn.files[0],T=drawTo;drawIn.value="";drawTo=null;if(!f0||!T)return;const f=await named(f0);
     try{if(!LBF.test(f.name))throw new Error("Choose the LightBurn file (.lbrn or .lbrn2).");
       await readFile(f);const data=LB.read(await f.text()),prev=look(data).prev;if(!prev||!prev.d)throw new Error("Couldn't find anything to draw in that file.");try{const hd=detail(data);if(hd)prev.hd=hd}catch(_){}
       const o=db.orders.find(x=>x.id===T.ord)||cur(),c=o&&(T.w[0]==="x"?((o.extras||[])[+T.w.slice(1)]||{}).costing:o.costing);if(!c)return;
@@ -325,5 +332,5 @@ const lwLib=(()=>{
     catch(e){if(b)b.disabled=false;toast(e.message||"Couldn't open that template. Try again.")}}
   const pickList=()=>{const L=live().filter(t=>t.info.ft);return L.length?`<h3 class="libh">Lwleatherworking Products</h3><ul class="bk">${byDir(L).flatMap(x=>x[1]).map(t=>`<li><span>${esc(t.name)}<small>${esc([dirOf(t),t.info.skus.join(", ")].filter(Boolean).join(" · "))}</small></span><button class="btn ghost small" data-act="libUse" data-id="${t.id}" data-ord="${esc(TP.id)}">Use</button></li>`).join("")}</ul>`:""};
   async function back(id){try{await lwLibrary.back(id);await load(true);toast("Template put back")}catch{toast("Couldn't put it back. Try again.")}}
-  return{detail,sharpen,face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
+  return{named,detail,sharpen,face,pic,addDraw,removeOwn,ownAt,ownChip,ownBox,openOwn:(ord,own,j)=>{D={own,ord,j};paint()},look,el,load,panel,chip,banner,forSku,forOrder,use,pickList,put:back,add:()=>choose(),shop,open:(id,ord)=>{if(byId(id)){D={view:id,ord};paint()}},isOpen:()=>!!D,close:()=>{if(!drop(-1))close()},up};
 })();
