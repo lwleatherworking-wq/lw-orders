@@ -4,7 +4,7 @@
    names can't clash with the orders pages. app.js calls lwTemplates.open(). */
 (() => {
 /*CORE*/
-const BASE={kind:'fold',n:2,ks:[3,3],id:-1,cin:-1,hid:false,drop:5,gOpen:16,idB:9,port:false,back:'cash',note:'£20',upright:false,coin:false,coinH:60,popper:4,cardW:85.6,cardH:54,itemW:88,itemH:125,sleeve:55,ease:4,top:4,step:10,expose:14,tee:true,notch:false,pitch:5,off:3,hole:1,r:4,ts:1.5,tl:1.2,tp:1,autoGap:true,gap:12,bedW:300,bedH:400,all:false,pk:0,pkb:false,bw:240,bh:170,bd:60,br:25,flap:false,flapC:60,close:true,zip:false,strap:'none',strapW:20,strapL:1200,ipk:false,opk:false,form:'',hdl:false,pens:1,penD:13,penL:145,potS:80,potH:100,clip:false,barL:75,zipr:false,grom:8,minH:0,tcoin:false,cslots:0,thand:false,pport:false,toolL:102,toolW:31,toolT:18,torchD:20,fix:'loop',beltW:40,clipS:19,nose:false,flapS:'curve',clearw:true,soft:false,lace:5,ring:48,endS:'point',mkL:150,mkW:35,tas:5,tieL:100,tieW:25,tieF:'stud',keyL:65,keyW:45,keyT:14,loopW:20,loopL:100,motW:40,motL:95,orgW:24,orgK:62,caseW:68,caseH:115,hookS:50,pkW:45,pkH:85,pkT:16,wrL:160,wrW:14,lugW:20,wtap:2,wsz:'M',wL:115,wS:75,wN:260,wnh:7,wsp:7,wcase:40,wl2l:48};
+const BASE={kind:'fold',n:2,ks:[3,3],id:-1,cin:-1,hid:false,drop:5,gOpen:16,idB:9,port:false,back:'cash',note:'£20',upright:false,coin:false,coinH:60,popper:4,cardW:85.6,cardH:54,itemW:88,itemH:125,sleeve:55,ease:4,top:4,step:10,expose:14,tee:true,notch:false,pitch:5,off:3,hole:1,r:4,ts:1.5,tl:1.2,tp:1,autoGap:true,gap:12,bedW:300,bedH:400,all:false,pk:0,pkb:false,bw:240,bh:170,bd:60,br:25,flap:false,flapC:60,close:true,zip:false,strap:'none',strapW:20,strapL:1200,ipk:false,opk:false,form:'',hdl:false,pens:1,penD:13,penL:145,potS:80,potH:100,clip:false,barL:75,zipr:false,grom:8,minH:0,tcoin:false,cslots:0,thand:false,pport:false,toolL:102,toolW:31,toolT:18,torchD:20,fix:'loop',beltW:40,clipS:19,nose:false,flapS:'curve',clearw:true,soft:false,lace:5,ring:48,endS:'point',mkL:150,mkW:35,tas:5,tieL:100,tieW:25,tieF:'stud',keyL:65,keyW:45,keyT:14,loopW:20,loopL:100,motW:40,motL:95,orgW:24,orgK:62,ccN:10,caseW:68,caseH:115,hookS:50,pkW:45,pkH:85,pkT:16,wrL:160,wrW:14,lugW:20,wtap:2,wsz:'M',wL:115,wS:75,wN:260,wnh:7,wsp:7,wcase:40,wl2l:48};
 const COINS=['bifold','vbifold','slim','ziparound','lpurse','zlong','ziptravel']; // styles that can have a coin pocket inside
 const CATS=[['wallet','Wallets','Bifolds, trifolds, card holders, zip-around, money clip and trucker'],['passport','Passport holders','Passports, travel cards and documents'],['purse','Purses','Matinee, zip-around, card, envelope and coin purses'],['bag','Bags','Totes, crossbody, satchel, shoulder, bucket and more'],['dopp','Dopp kits','Wash bags: box, barrel, boxed corner and hanging roll'],['pen','Pen holders','Pen sleeves, cases, rolls, desk pots and pencil cases'],['eye','Sunglasses cases','Wrap-round cases, a flap pouch and a slip-in sleeve'],['tool','Tool holsters','Multitool, knife, sideways and four-pouch'],['badge','ID holders','Lanyard holders and a fold-over ID wallet'],['small','Small goods','Bookmarks, cable tidies and key holders'],['watch','Watch straps','Classic, straight, racing, single layer, one-piece and bund']];
 const BAG={kind:'bag',note:'none',off:4,hole:1.2,ts:2,tp:1.2};
@@ -13,6 +13,7 @@ const PRESETS=[ // id, name, settings, most pockets on one panel
 ['vbifold','Vertical bifold',{port:true,step:6,top:2},5,'wallet'],
 ['trifold','Vertical trifold',{n:3,ks:[3,3,3],port:true,step:6,top:2,coin:true},5,'wallet'],
 ['holder','Card holder',{kind:'holder',ks:[2,2],note:'none',notch:true},4,'wallet'],
+['cardcase','Case card holder',{kind:'acc',form:'sleeve',note:'none',ts:1.4,pitch:5,off:4,hole:1.5,ccN:10},0,'wallet'],
 ['long','Long wallet',{ks:[4,4],upright:true,note:'£50',minH:180},8,'wallet'],
 ['slim','Slim bifold',{ks:[2,2],ts:1.2,tl:.8,tp:.8},5,'wallet'],
 ['stepped','Stepped bifold',{kind:'step',hid:true,pitch:5,off:3,hole:1.2,step:10,ease:10,ts:1.2,tl:1,tp:1},4,'wallet'],
@@ -744,6 +745,25 @@ function buildAcc(s){
   say(room>=55,room>=55?`Keys hang from the hooks, with room for keys up to about ${room} mm long`:'Too short for most keys. Make it taller');say(true,`The spine is ${sp} mm, for keys about ${s.keyT} mm thick together. Crease both green lines of the spine before you fold`);
   say(true,'Fit the popper cap on the strap and the stud near the front edge, then wrap the strap round the open edge to close it');
   return out(W,H,[W,H,sp],dims=>{let x=leather(box(W,H,6,6,6,6),'#b9773f')+leather(box(TW+16,TW,TW/2-.01,0,0,TW/2-.01),'#a9652f',W-12-TW/2,ty)+snap(W-12,H/2);return miniFrame(W+6,H,0,0,sized(0,0,W,H),x,dims,'Finished six-hook key case')})}
+ if(s.form=='sleeve'){
+  // "case" card holder: one strip. The bottom folds up to make the pocket, both sides are stitched over the edge, a band across the front
+  // is caught in the side seams, and the top is a flap that folds over the cards and tucks under the band
+  const o=s.off,p=s.pitch,T=R(s.ccN*.76+1.5),W=Math.round(s.cardH+4+2*o),HP=Math.round(s.cardW+6),sp=3,F=Math.round(T+.57*HP),SW=25,SD=20,k=14,ND=14,B=R(T/2+1.5),C=3,c=1.5;
+  const yF=F,yf=R(F+HP+T/2),L=R(F+2*HP+T),bt=R(L-SD-SW),run=yf-B-3-(yF+o),n=Math.round(run/p),back=Array.from({length:n+1},(_,i)=>yF+o+i*run/n),ys=[...back,...back.map(y=>2*yf-y)];
+  const yN=Math.min(L-c,L-ND+k),v=rnd([{x:sp,y:0,r:10},{x:W-sp,y:0,r:10},{x:W-sp,y:yF-sp,r:2},{x:W,y:yF,r:2},
+   {x:W,y:yf-B-c},{x:W-c,y:yf-B,arc:c,sw:1},{x:W-c,y:yf+B,arc:B-c,sw:0},{x:W,y:yf+B+c,arc:c,sw:1},{x:W,y:L,r:C},
+   {x:W/2+k+c,y:L},{x:W/2+k,y:L-c,arc:c,sw:1},...(yN<L-c-.01?[{x:W/2+k,y:yN}]:[]),{x:W/2-k,y:yN,arc:k,sw:0},...(yN<L-c-.01?[{x:W/2-k,y:L-c}]:[]),{x:W/2-k-c,y:L,arc:c,sw:1},
+   {x:0,y:L,r:C},{x:0,y:yf+B+c},{x:c,y:yf+B,arc:c,sw:1},{x:c,y:yf-B,arc:B-c,sw:0},{x:0,y:yf-B-c,arc:c,sw:1},{x:0,y:yF,r:2},{x:sp,y:yF-sp,r:2}]);
+  const hs=ys.flatMap(y=>[H_(o,y,'v'),H_(W-o,y,'v')]),inb=ys.filter(y=>y>yf&&y>=bt+2&&y<=bt+SW-2),BL=W+3;
+  add('Body',W,L,v,hs,{ly:yF+HP*.5,marks:[[sp,yF-T,W-sp,yF-T],[0,yF,W,yF],[0,yf,W,yf],[o+6,bt,W-o-6,bt],[o+6,bt+SW,W-o-6,bt+SW]]});
+  add('Band',BL,SW,box(BL,SW,2,2,2,2),inb.flatMap(y=>[H_(o,y-bt,'v'),H_(BL-o,y-bt,'v')]),{ly:SW/2});
+  say(true,`Holds about ${s.ccN} cards, a stack about ${T} mm thick. Finished it is about ${W} × ${HP} × ${Math.round(T+2*s.ts)} mm`);
+  say(inb.length>=2,inb.length>=2?`The band sits ${SD} mm down from the thumb notch end, between the two short green lines. Its ${inb.length} holes each end line up with the side seams`:'The band misses the side stitches. Change the stitch spacing');
+  say(true,'Fold the bottom up on the middle green line so the relief cut-outs meet, lay the band in place and stitch both sides through everything. Then crease the two top lines and tuck the flap under the band');
+  say(s.ts<=1.8,s.ts<=1.8?'Use 1.2 to 1.6 mm leather so it folds neatly round the cards':'That leather is thick for a card case. Use 1.2 to 1.6 mm');
+  return finish(pieces,[],checks,s,{P:W,H:HP,TW:W,LW:W,off0:0,closed:[W,HP,Math.round(T+2*s.ts)],seam:hs.length*p,draw:dims=>{const fr=[{x:0,y:0},{x:W/2-k,y:0},{x:W/2+k,y:0,arc:k,sw:0},{x:W,y:0},{x:W,y:HP,r:C},{x:0,y:HP,r:C}];
+   let x=leather(fr,'#b9773f')+st(hs.filter(h=>h.y>yf).map(h=>({...h,y:R(L-h.y)})))+leather(box(W-2*sp,HP*.57,0,0,10,10),'#a9652f',sp,0)+leather(box(BL,SW,2,2,2,2),'#7d4322',-1.5,SD);
+   return miniFrame(W+4,HP,-2,0,sized(0,0,W,HP),x,dims,'Finished case card holder')}})}
  if(s.form=='pouch'){
   // one piece folded at the bottom, both sides stitched, a flap over the top with a popper. A ring tab is caught in the top of one side seam
   const o=s.off,p=s.pitch,W=R(Math.ceil((s.pkW+s.pkT+4)/p)*p+2*o),k=Math.ceil((s.pkH+s.pkT/2+3-o-p/2)/p),H=R(o+k*p+p/2),F=R(Math.max(28,W*.45)),TH=R(2*H+F),hs=[];
@@ -1077,7 +1097,7 @@ const F=[
 [1,[['pitch','Or type your own','mm',2.5,8,.01]]],
 [2,[['off','Or type your own','mm',2,6,.1]]],
 ['What it holds',[
- ['cardW','Card length','mm',50,120,.1,()=>cardy()||mini()||badge()],['cardH','Card width','mm',30,90,.1,()=>cardy()||mini()||badge()],
+ ['cardW','Card length','mm',50,120,.1,()=>cardy()||mini()||badge()||acc('sleeve')],['cardH','Card width','mm',30,90,.1,()=>cardy()||mini()||badge()||acc('sleeve')],['ccN','Number of cards','usually 6 to 12',2,20,1,()=>acc('sleeve')],
  ['port','Cards stand upright','',0,0,0,()=>(cardy()&&!s.pport&&!stepd())||badge()],
  ['note','Largest note',Object.fromEntries(Object.keys(NOTES).map(k=>[k,k=='none'?'Any size':k])),0,0,0,()=>(fold()&&s.back=='cash')||truck()],
  ['minH','Smallest finished height','mm, 0 to fit the contents',0,250,1,fold],
